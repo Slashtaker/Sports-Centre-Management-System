@@ -1,0 +1,209 @@
+# Facility & Court Booking Module: provide visual calendar grid showing court/field
+# availability per hour, broken down by zone, court number, or sport type.
+# LEE WEI CHERN
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+# 从 main.py 拿共用的颜色、字体、工具函数（用到什么写什么）
+from main import (
+    CARD_WHITE, BORDER_GREY, TEXT_MAIN, SKY_PRIMARY,
+    FONT_BOLD, FONT_TITLE,
+    money, warn, parse_id, set_choices, make_table, open_calendar,
+)
+
+# ---------------------------------------------------------------- Court Booking Settings
+# 这些只有订场模块用，所以放在这个文件里
+
+HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+RATES = {"Badminton": 20, "Futsal": 80}
+
+COURTS = [
+    ["B1", "Badminton 1", "Badminton"],
+    ["B2", "Badminton 2", "Badminton"],
+    ["B3", "Badminton 3", "Badminton"],
+    ["F1", "Futsal A", "Futsal"],
+    ["F2", "Futsal B", "Futsal"],
+]
+
+
+def get_court(name):
+    for c in COURTS:
+        if c[1] == name:
+            return c
+    return COURTS[0]
+
+
+def get_court_name(court_id):
+    for c in COURTS:
+        if c[0] == court_id:
+            return c[1]
+    return ""
+
+
+# ---------------------------------------------------------------- 2. Court Booking Tab Class
+
+class BookingTab:
+    def __init__(self, notebook, store, on_refresh):
+        self.store = store
+        self.on_refresh = on_refresh
+        self.cell_info = {}
+        self.book_date = tk.StringVar(value=store.today)
+
+        self.frame = ttk.Frame(notebook, padding=18)
+        notebook.add(self.frame, text="  Court Booking")
+        self.build_ui()
+
+    def build_ui(self):
+        ttk.Label(self.frame, text="Court Booking & Schedule", font=FONT_TITLE).pack(anchor="w", pady=(0, 10))
+
+        # Date Picker Bar
+        top = ttk.Frame(self.frame)
+        top.pack(fill="x", pady=(0, 6))
+        ttk.Label(top, text="Date:", font=FONT_BOLD).pack(side="left")
+        ttk.Entry(top, textvariable=self.book_date, width=13, state="readonly").pack(side="left", padx=6)
+        ttk.Button(
+            top, text="Select Date", style="Primary.TButton",
+            command=lambda: open_calendar(self.frame.winfo_toplevel(), self.book_date, self.store.today, self.refresh)
+        ).pack(side="left")
+        ttk.Label(top, text="     Green = Available (click to book)     Red = Booked (click to select)", style="Muted.TLabel").pack(side="left")
+
+        # Availability Grid
+        grid_box = tk.Frame(self.frame, bg=CARD_WHITE, padx=8, pady=8, highlightbackground=BORDER_GREY, highlightthickness=1)
+        grid_box.pack(anchor="w", pady=8)
+        self.grid_frame = tk.Frame(grid_box, bg=CARD_WHITE)
+        self.grid_frame.pack()
+
+        self.selected_label = ttk.Label(self.frame, text="", style="Muted.TLabel")
+        self.selected_label.pack(anchor="w", pady=(0, 6))
+
+        # Booking Form
+        form = ttk.LabelFrame(self.frame, text="New Booking", padding=12)
+        form.pack(fill="x", pady=4)
+
+        self.court_box = self.add_dropdown(form, "Court", [c[1] for c in COURTS], 0, 15, 0)
+        self.start_box = self.add_dropdown(form, "Start Hour", HOURS, 1, 7, 10)
+        self.hours_box = self.add_dropdown(form, "Hours", [1, 2, 3, 4], 2, 7, 0)
+        self.customer_box = self.add_dropdown(form, "Customer", [], 3, 24, None)
+
+        self.price_label = ttk.Label(form, text="", style="Card.TLabel", font=("Segoe UI", 12, "bold"), foreground=SKY_PRIMARY)
+        self.price_label.grid(row=1, column=4, padx=14)
+        ttk.Button(form, text="Book Now", style="Primary.TButton", command=self.book_now).grid(row=1, column=5, padx=6)
+
+        # Bookings Table
+        ttk.Label(self.frame, text="Bookings on Selected Date", font=FONT_BOLD).pack(anchor="w", pady=(12, 4))
+        self.booking_table = make_table(self.frame, ("ID", "Court", "Time", "Customer", "Paid"), 5, [80, 160, 160, 240, 140])
+        ttk.Button(self.frame, text="Cancel Selected Booking", style="Danger.TButton", command=self.cancel_booking).pack(anchor="w", pady=8)
+
+    def add_dropdown(self, parent, label, values, col, width, default_idx):
+        ttk.Label(parent, text=label, style="Card.TLabel").grid(row=0, column=col, sticky="w", padx=6)
+        box = ttk.Combobox(parent, values=values, state="readonly", width=width)
+        box.grid(row=1, column=col, padx=6, pady=(2, 0))
+        if default_idx is not None:
+            box.current(default_idx)
+        box.bind("<<ComboboxSelected>>", self.update_price)
+        return box
+
+    def cell_clicked(self, event):
+        info = self.cell_info[event.widget]
+        if info[0] == "free":
+            self.court_box.set(info[1])
+            self.start_box.set(info[2])
+            self.update_price()
+            self.selected_label.config(text=f"Selected: {info[1]} at {info[2]}:00. Choose hours and customer, then press Book Now.")
+        else:
+            self.booking_table.selection_set(str(info[1]))
+            self.selected_label.config(text=f"Booking #{info[1]} selected below. Press Cancel to remove it.")
+
+    def draw_grid(self):
+        for w in self.grid_frame.winfo_children():
+            w.destroy()
+        self.cell_info.clear()
+        day = self.book_date.get()
+
+        tk.Label(self.grid_frame, text="Court / Time", bg="#E2E8F0", fg="#334155", font=("Segoe UI", 9, "bold"), width=14, height=2).grid(row=0, column=0, padx=1, pady=1)
+        for col, h in enumerate(HOURS, start=1):
+            tk.Label(self.grid_frame, text=f"{h:02d}:00", bg="#E2E8F0", fg="#334155", font=("Segoe UI", 9, "bold"), width=7, height=2).grid(row=0, column=col, padx=1, pady=1)
+
+        for row, c in enumerate(COURTS, start=1):
+            tk.Label(self.grid_frame, text=c[1], bg="#F8FAFC", fg=TEXT_MAIN, font=("Segoe UI", 9, "bold"), width=14, height=2, anchor="w", padx=8).grid(row=row, column=0, padx=1, pady=1)
+            for col, h in enumerate(HOURS, start=1):
+                b = self.store.find_booking(c[0], day, h)
+                if b is None:
+                    cell = tk.Label(self.grid_frame, text="", bg="#DCFCE7", fg="#166534", font=("Segoe UI", 9), width=7, height=2)
+                    if day >= self.store.today:
+                        cell.config(cursor="hand2")
+                        cell.bind("<Button-1>", self.cell_clicked)
+                        cell.bind("<Enter>", lambda e, w=cell: w.config(bg="#86EFAC"))
+                        cell.bind("<Leave>", lambda e, w=cell: w.config(bg="#DCFCE7"))
+                        self.cell_info[cell] = ["free", c[1], h]
+                else:
+                    text = self.store.member_name(b["member"]).split(" ")[0] if b["start"] == h else ""
+                    cell = tk.Label(self.grid_frame, text=text, bg="#FEE2E2", fg="#991B1B", font=("Segoe UI", 9, "bold"), width=7, height=2, cursor="hand2")
+                    cell.bind("<Button-1>", self.cell_clicked)
+                    cell.bind("<Enter>", lambda e, w=cell: w.config(bg="#FCA5A5"))
+                    cell.bind("<Leave>", lambda e, w=cell: w.config(bg="#FEE2E2"))
+                    self.cell_info[cell] = ["booked", b["id"]]
+                cell.grid(row=row, column=col, padx=1, pady=1)
+
+    def calculate_price(self):
+        court = get_court(self.court_box.get())
+        hrs = int(self.hours_box.get())
+        discount = self.store.member_discount(parse_id(self.customer_box.get()))
+        return RATES[court[2]] * hrs * (1 - discount)
+
+    def update_price(self, event=None):
+        if self.customer_box.get():
+            self.price_label.config(text="Total: " + money(self.calculate_price()))
+
+    def book_now(self):
+        day = self.book_date.get()
+        if day < self.store.today:
+            return warn("You cannot book a date in the past.")
+
+        court = get_court(self.court_box.get())
+        start = int(self.start_box.get())
+        hrs = int(self.hours_box.get())
+
+        if start + hrs > 22:
+            return warn("Bookings must end by 22:00.")
+
+        for h in range(start, start + hrs):
+            if self.store.find_booking(court[0], day, h) is not None:
+                return warn("That time overlaps an existing booking.")
+
+        price = self.calculate_price()
+        member_id = parse_id(self.customer_box.get())
+        self.store.create_booking(court[0], day, start, hrs, member_id, price)
+
+        messagebox.showinfo("Booked", f"{court[1]} booked on {day}.\nPaid: {money(price)}")
+        self.on_refresh()
+
+    def cancel_booking(self):
+        selected = self.booking_table.selection()
+        if not selected:
+            return warn("Select a booking in the table first.")
+
+        booking_id = int(selected[0])
+        for b in self.store.data["bookings"]:
+            if b["id"] == booking_id:
+                if messagebox.askyesno("Cancel booking", f"Cancel booking #{booking_id} and refund {money(b['paid'])}?"):
+                    self.store.cancel_booking(booking_id)
+                    self.on_refresh()
+                return
+
+    def refresh(self):
+        self.draw_grid()
+        self.selected_label.config(text="Click a green cell to choose a time, or a red cell to select that booking.")
+        set_choices(self.customer_box, self.store.member_choices())
+        self.update_price()
+
+        for row in self.booking_table.get_children():
+            self.booking_table.delete(row)
+
+        day = self.book_date.get()
+        for idx, b in enumerate(self.store.data["bookings"]):
+            if b["date"] == day:
+                tag = "even" if idx % 2 == 0 else "odd"
+                values = (b["id"], get_court_name(b["court"]), f"{b['start']}:00 - {b['start'] + b['hours']}:00",
+                          self.store.member_name(b["member"]), money(b["paid"]))
+                self.booking_table.insert("", "end", iid=str(b["id"]), values=values, tags=(tag,))
