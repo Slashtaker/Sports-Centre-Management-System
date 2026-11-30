@@ -247,7 +247,9 @@ class ApexApp:
         header = tk.Frame(self.root, bg=HEADER_BG, height=54, padx=20)
         header.pack(fill="x")
         header.pack_propagate(False)
-        tk.Label(header, text="SPORTS CENTRE MANAGEMENT SYSTEM", bg=HEADER_BG, fg="white", font=("Segoe UI", 13, "bold")).pack(side="left", pady=12)
+        tk.Label(header, text="SPORTS CENTRE MANAGEMENT SYSTEM", bg=HEADER_BG, fg="white", font=FONT_TITLE).pack(side="left", pady=12)
+        tk.Label(header, text="  |   AMCS1034 Practical Assignment", bg=HEADER_BG, fg="#94A3B8",
+         font=FONT_BODY).pack(side="left", pady=14)
 
         # Sidebar Notebook
         self.notebook = ttk.Notebook(self.root, style="Left.TNotebook")
