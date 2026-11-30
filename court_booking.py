@@ -4,25 +4,24 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-# 从 main.py 拿共用的颜色、字体、工具函数（用到什么写什么）
+#import modules from main.py
 from main import (
     CARD_WHITE, BORDER_GREY, TEXT_MAIN, SKY_PRIMARY,
     FONT_BOLD, FONT_TITLE,
     money, warn, parse_id, set_choices, make_table, open_calendar,
 )
 
-# ---------------------------------------------------------------- Court Booking Settings
-# 这些只有订场模块用，所以放在这个文件里
+#preset court hours and rates
 
 HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
-RATES = {"Badminton": 20, "Futsal": 80}
+RATES = {"Badminton": 20, "Tennis": 80}
 
 COURTS = [
     ["B1", "Badminton 1", "Badminton"],
     ["B2", "Badminton 2", "Badminton"],
     ["B3", "Badminton 3", "Badminton"],
-    ["F1", "Futsal A", "Futsal"],
-    ["F2", "Futsal B", "Futsal"],
+    ["T1", "Tennis A", "Tennis"],
+    ["T2", "Tennis B", "Tennis"],
 ]
 
 
@@ -40,8 +39,7 @@ def get_court_name(court_id):
     return ""
 
 
-# ---------------------------------------------------------------- 2. Court Booking Tab Class
-
+#BookingTab ui 
 class BookingTab:
     def __init__(self, notebook, store, on_refresh):
         self.store = store
@@ -56,7 +54,7 @@ class BookingTab:
     def build_ui(self):
         ttk.Label(self.frame, text="Court Booking & Schedule", font=FONT_TITLE).pack(anchor="w", pady=(0, 10))
 
-        # Date Picker Bar
+        # calendar
         top = ttk.Frame(self.frame)
         top.pack(fill="x", pady=(0, 6))
         ttk.Label(top, text="Date:", font=FONT_BOLD).pack(side="left")
@@ -67,7 +65,7 @@ class BookingTab:
         ).pack(side="left")
         ttk.Label(top, text="     Green = Available (click to book)     Red = Booked (click to select)", style="Muted.TLabel").pack(side="left")
 
-        # Availability Grid
+        # court availability
         grid_box = tk.Frame(self.frame, bg=CARD_WHITE, padx=8, pady=8, highlightbackground=BORDER_GREY, highlightthickness=1)
         grid_box.pack(anchor="w", pady=8)
         self.grid_frame = tk.Frame(grid_box, bg=CARD_WHITE)
@@ -76,7 +74,7 @@ class BookingTab:
         self.selected_label = ttk.Label(self.frame, text="", style="Muted.TLabel")
         self.selected_label.pack(anchor="w", pady=(0, 6))
 
-        # Booking Form
+        # new booking form
         form = ttk.LabelFrame(self.frame, text="New Booking", padding=12)
         form.pack(fill="x", pady=4)
 
@@ -89,10 +87,12 @@ class BookingTab:
         self.price_label.grid(row=1, column=4, padx=14)
         ttk.Button(form, text="Book Now", style="Primary.TButton", command=self.book_now).grid(row=1, column=5, padx=6)
 
-        # Bookings Table
-        ttk.Label(self.frame, text="Bookings on Selected Date", font=FONT_BOLD).pack(anchor="w", pady=(12, 4))
-        self.booking_table = make_table(self.frame, ("ID", "Court", "Time", "Customer", "Paid"), 5, [80, 160, 160, 240, 140])
-        ttk.Button(self.frame, text="Cancel Selected Booking", style="Danger.TButton", command=self.cancel_booking).pack(anchor="w", pady=8)
+        # summary and cancel booking
+        list_header = ttk.Frame(self.frame)
+        list_header.pack(fill="x", pady=(12, 4))
+        ttk.Label(list_header, text="Bookings on Selected Date", font=FONT_BOLD).pack(side="left")
+        ttk.Button(list_header, text="Cancel Selected Booking", style="Danger.TButton", command=self.cancel_booking).pack(side="right")
+        self.booking_table = make_table(self.frame, ("ID", "Court", "Time", "Customer", "Paid"), 4, [80, 160, 160, 240, 140])
 
     def add_dropdown(self, parent, label, values, col, width, default_idx):
         ttk.Label(parent, text=label, style="Card.TLabel").grid(row=0, column=col, sticky="w", padx=6)
@@ -114,6 +114,7 @@ class BookingTab:
             self.booking_table.selection_set(str(info[1]))
             self.selected_label.config(text=f"Booking #{info[1]} selected below. Press Cancel to remove it.")
 
+    #generate the timetable
     def draw_grid(self):
         for w in self.grid_frame.winfo_children():
             w.destroy()
@@ -186,11 +187,12 @@ class BookingTab:
         booking_id = int(selected[0])
         for b in self.store.data["bookings"]:
             if b["id"] == booking_id:
-                if messagebox.askyesno("Cancel booking", f"Cancel booking #{booking_id} and refund {money(b['paid'])}?"):
+                if messagebox.askyesno("Cancel booking", f"Cancel booking {booking_id} and refund {money(b['paid'])}?"):
                     self.store.cancel_booking(booking_id)
                     self.on_refresh()
                 return
 
+    #refresh gird and table when booking  is added or cancelled
     def refresh(self):
         self.draw_grid()
         self.selected_label.config(text="Click a green cell to choose a time, or a red cell to select that booking.")
