@@ -4,11 +4,6 @@ import json
 import calendar
 from datetime import date, timedelta
 
-# ================================================================
-#  main.py  —  入口文件：共用设置 + 工具函数 + 数据类 + 主程序
-#  各功能模块（court_booking.py 等）单独放在别的文件，在 ApexApp 里注册即可
-# ================================================================
-
 # ---------------------------------------------------------------- Shared Settings
 
 DATA_FILE = "sports_centre_data.json"
@@ -232,7 +227,7 @@ class SportsCentreStore:
 
 # ---------------------------------------------------------------- 3. Main App Controller
 
-class ApexApp:
+class ProgramFormat:
     def __init__(self, root):
         self.root = root
         self.root.title("Sports Centre Management System")
