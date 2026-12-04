@@ -2,13 +2,22 @@
 # availability per hour, broken down by zone, court number, or sport type.
 # LEE WEI CHERN
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox, ttk
 
-#import modules from main.py
-from main import (
-    CARD_WHITE, BORDER_GREY, TEXT_MAIN, SKY_PRIMARY,
-    FONT_BOLD, FONT_TITLE,
-    money, warn, parse_id, set_choices, make_table, open_calendar,
+# Shared UI helpers and settings
+from Utils import (
+    BORDER_GREY,
+    CARD_WHITE,
+    FONT_BOLD,
+    FONT_TITLE,
+    SKY_PRIMARY,
+    TEXT_MAIN,
+    make_table,
+    money,
+    open_calendar,
+    parse_id,
+    set_choices,
+    warn,
 )
 
 #preset court hours and rates
@@ -39,7 +48,7 @@ def get_court_name(court_id):
     return ""
 
 
-#BookingTab ui 
+#BookingTab ui
 class BookingTab:
     def __init__(self, notebook, store, on_refresh):
         self.store = store
