@@ -148,6 +148,7 @@ def save_json(filepath, data):
     with open(filepath, "w") as file:
         json.dump(data, file, indent=1)
 
+
 class Tab:
     def __init__(self, notebook, store, on_refresh) -> None:
         self.notebook = notebook
