@@ -1,5 +1,4 @@
 import calendar
-import json
 import tkinter as tk
 from datetime import date
 from tkinter import messagebox, ttk
@@ -37,7 +36,7 @@ FONT_TITLE = ("Segoe UI", 14, "bold")
 # ---------------------------------------------------------------- Simple Helpers
 
 def money(amount):
-    return f"RM {amount:.2f}"
+    return f"RM :{amount:.2f}"
 
 
 def warn(message):
@@ -133,20 +132,6 @@ def open_calendar(root, target_var, today_str, on_select):
     tk.Button(header, text=">", width=3, relief="flat", bg=SKY_PRIMARY, fg="white", command=lambda: shift(1)).pack(side="right")
     render()
 
-
-def load_json(filepath, fallback):
-    """Load JSON data, returning fallback() if the file is missing or invalid."""
-    try:
-        with open(filepath, "r") as file:
-            return json.load(file)
-    except (OSError, ValueError):
-        return fallback()
-
-
-def save_json(filepath, data):
-    """Write data to a JSON file."""
-    with open(filepath, "w") as file:
-        json.dump(data, file, indent=1)
 
 
 class Tab:

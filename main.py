@@ -1,6 +1,9 @@
+
+import json
 import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk
+from typing import Any
 
 from Utils import (
     BG_MAIN,
@@ -17,22 +20,21 @@ from Utils import (
     SKY_PRIMARY,
     TEXT_MAIN,
     TEXT_MUTED,
-    load_json,
-    save_json,
 )
 
 # ---------------------------------------------------------------- 1. Data Manager Class
 
 class SportsCentreStore:
+    
     def __init__(self, filepath):
         self.filepath = filepath
         self.today = str(date.today())
-        self.data = self.load()
+        self.__data: dict[str, Any] | None = None
 
     def days_from_now(self, n):
         return str(date.today() + timedelta(days=n))
 
-    def make_demo_data(self):
+    def make_demo_data(self) -> dict[str, Any]:
         return {
             "next_id": 10,
             "members": [
@@ -48,18 +50,64 @@ class SportsCentreStore:
             "payments": [
                 {"date": self.today, "category": "Court Rental", "amount": 36.0, "reference": "Booking #1"},
                 {"date": self.today, "category": "Court Rental", "amount": 80.0, "reference": "Booking #2"},
-            ],
+            ]
         }
 
-    def load(self):
-        return load_json(self.filepath, self.make_demo_data)
+    def finance_product_demo_data(self) -> dict[str, Any]:
+        return {
+            "products": [
+                {"id": 1, "name": "Mineral Water", "price": 2.0, "stock": 50},
+                {"id": 2, "name": "Isotonic Drink", "price": 4.0, "stock": 40},
+            ]
+        }
 
-    def save(self):
-        save_json(self.filepath, self.data)
+    @property
+    def data(self) -> dict[str, Any]:
+        # Load only on the first access, then cache it
+        if self.__data is None:
+            self.__data = self.load()
+        return self.__data
 
-    def new_id(self):
-        self.data["next_id"] += 1
-        return self.data["next_id"]
+    @data.setter
+    def data(self, new_data: dict[str, Any]) -> None:
+        if not isinstance(new_data, dict):
+            raise TypeError("Data must be a dictionary.")
+        self.__data = new_data
+        self.save()
+
+    def load(self, filepath: str | None = None) -> dict[str, Any]:
+        # if a filepath is provided, use it; otherwise, use the default filepath
+        # 兼容别的文件读和写
+        if filepath is not None:
+            try:
+                with open(filepath, "r") as file:
+                    return json.load(file)
+            except (OSError, ValueError):
+                return self.finance_product_demo_data()
+        else:
+            try:
+                with open(self.filepath, "r") as file:
+                    return json.load(file)
+            except (OSError, ValueError):
+                return self.make_demo_data()
+
+    def save(self, filepath: str | None = None, data: dict[str, Any] | None = None) -> None:
+        # if no filepath is provided, use the default filepath
+        # 兼容别的文件读和写
+        if filepath is not None and data is not None:
+            with open(filepath, "w") as file:
+                json.dump(data, file, indent=1)
+        else:
+            with open(self.filepath, "w") as file:
+                json.dump(self.data, file, indent=1)
+
+    def new_id(self) -> int:
+        next_id = self.data["next_id"]
+        if not isinstance(next_id, int):
+            raise TypeError("next_id must be an integer.")
+        next_id += 1
+        self.data["next_id"] = next_id
+        return next_id
 
     def add_payment(self, category, amount, reference):
         self.data["payments"].append({"date": self.today, "category": category, "amount": amount, "reference": reference})
@@ -136,6 +184,7 @@ class ProgramFormat:
         # 注意：模块文件要在这里（函数里面）才 import，不能写在 main.py 最上面，
         # 否则 main.py 和模块文件会互相等对方，造成循环导入报错。
         from court_booking import BookingTab
+
         # from coaching import CoachingTab
         from Finance import FinanceTab
         # from membership import MembershipTab
