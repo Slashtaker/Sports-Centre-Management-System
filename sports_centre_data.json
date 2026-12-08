@@ -1,71 +1,85 @@
 {
-  "next_id": 10,
-  "members": [
-    {
-      "id": 1,
-      "name": "Aiman Hakim",
-      "phone": "012-3456789",
-      "dob": "2001-03-12",
-      "plan": "Monthly",
-      "expires": "2026-12-26"
-    },
-    {
-      "id": 2,
-      "name": "Mei Ling Tan",
-      "phone": "013-2223344",
-      "dob": "1995-07-30",
-      "plan": "VIP",
-      "expires": "2027-06-24"
-    },
-    {
-      "id": 3,
-      "name": "Ravi Kumar",
-      "phone": "016-7788990",
-      "dob": "1988-01-05",
-      "plan": "Annual",
-      "expires": "2027-03-06"
-    },
-    {
-      "id": 4,
-      "name": "Siti Aminah",
-      "phone": "011-5566778",
-      "dob": "2008-09-14",
-      "plan": "Pay-As-You-Go",
-      "expires": "-"
-    }
-  ],
-  "bookings": [
-    {
-      "id": 1,
-      "court": "B1",
-      "date": "2026-12-06",
-      "start": 18,
-      "hours": 2,
-      "member": 1,
-      "paid": 36.0
-    },
-    {
-      "id": 2,
-      "court": "F1",
-      "date": "2026-12-06",
-      "start": 20,
-      "hours": 1,
-      "member": 0,
-      "paid": 80.0
-    }
-  ],
-  "payments": [
-    {
-      "date": "2026-12-06",
-      "category": "Court Rental",
-      "amount": 36.0,
-      "reference": "Booking #1"
-    },
-    {
-      "date": "2026-12-06",
-      "category": "Court Rental",
-      "amount": 80.0,
-      "reference": "Booking #2"
-    }
-  ]
+ "next_id": 10,
+ "members": [
+  {
+   "id": 1,
+   "name": "Aiman Hakim",
+   "phone": "012-3456789",
+   "dob": "2001-03-12",
+   "plan": "Monthly",
+   "expires": "2026-12-26"
+  },
+  {
+   "id": 2,
+   "name": "Mei Ling Tan",
+   "phone": "013-2223344",
+   "dob": "1995-07-30",
+   "plan": "VIP",
+   "expires": "2027-06-24"
+  },
+  {
+   "id": 3,
+   "name": "Ravi Kumar",
+   "phone": "016-7788990",
+   "dob": "1988-01-05",
+   "plan": "Annual",
+   "expires": "2027-03-06"
+  },
+  {
+   "id": 4,
+   "name": "Siti Aminah",
+   "phone": "011-5566778",
+   "dob": "2008-09-14",
+   "plan": "Pay-As-You-Go",
+   "expires": "-"
+  }
+ ],
+ "bookings": [
+  {
+   "id": 1,
+   "court": "B1",
+   "date": "2026-12-06",
+   "start": 18,
+   "hours": 2,
+   "member": 1,
+   "paid": 36.0
+  },
+  {
+   "id": 2,
+   "court": "F1",
+   "date": "2026-12-06",
+   "start": 20,
+   "hours": 1,
+   "member": 0,
+   "paid": 80.0
+  }
+ ],
+ "payments": [
+  {
+   "date": "2026-12-06",
+   "category": "Court Rental",
+   "amount": 36.0,
+   "reference": "Booking #1"
+  },
+  {
+   "date": "2026-12-06",
+   "category": "Court Rental",
+   "amount": 80.0,
+   "reference": "Booking #2"
+  }
+ ],
+ "products": [
+  {
+   "id": 1,
+   "name": "Mineral Water",
+   "price": 2.0,
+   "stock": 50
+  },
+  {
+   "id": 2,
+   "name": "Isotonic Drink",
+   "price": 4.0,
+   "stock": 40
+  }
+ ]
 }

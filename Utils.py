@@ -135,8 +135,31 @@ def open_calendar(root, target_var, today_str, on_select):
 
 
 class Tab:
-    def __init__(self, notebook, store, on_refresh) -> None:
+    def __init__(self, notebook, store, on_refresh, title="") -> None:
         self.notebook = notebook
         self.store = store
         self.on_refresh = on_refresh
         self.frame = ttk.Frame(notebook, padding=18)
+        if title:
+            self.set_title(title)
+
+    def set_title(self, title):
+        """Register self.frame as a tab in the left sidebar."""
+        self.notebook.add(self.frame, text=title)
+
+    def clear_table(self, table):
+        """Delete every row so the table can be rebuilt from the current data."""
+        for row in table.get_children():
+            table.delete(row)
+
+    def show_info(self, title, message):
+        """Show an information pop-up with the same style in every module."""
+        messagebox.showinfo(title, message)
+
+    def show_warning(self, message):
+        """Show the standard 'check your input' warning pop-up."""
+        warn(message)
+
+    def refresh(self):
+        """Base version: each tab replaces this with its own refresh logic."""
+        raise NotImplementedError("A tab must implement its own refresh().")
