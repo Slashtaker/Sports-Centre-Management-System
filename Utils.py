@@ -1,8 +1,12 @@
+from pathlib import Path
 from tkinter import messagebox, ttk
 
 # ---------------------------------------------------------------- Shared Settings
 
-DATA_FILE = "sports_centre_data.json"
+APP_DIR = Path(__file__).resolve().parent
+DATA_FILE = APP_DIR / "sports_centre_data.json"
+COACHING_FILE = APP_DIR / "coaching_data.txt"
+REPORT_DIR = APP_DIR
 
 PLANS = {
     "Annual": [600, 0.20, 365],
@@ -51,7 +55,9 @@ def parse_id(text):
 
 def set_choices(box, choices):
     box["values"] = choices
-    if choices and box.get() not in choices:
+    if not choices:
+        box.set("")
+    elif box.get() not in choices:
         box.set(choices[0])
 
 

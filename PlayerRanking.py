@@ -96,6 +96,7 @@ class RankingTab(Tab):
         self.sport_box = ttk.Combobox(form, values=SPORTS, state="readonly", width=14)
         self.sport_box.current(0)
         self.sport_box.grid(row=1, column=0, padx=6)
+        self.sport_box.bind("<<ComboboxSelected>>", self.update_player_choices)
 
         self.p1_box = ttk.Combobox(form, values=[], state="readonly", width=22)
         self.p1_box.grid(row=1, column=1, padx=6)
@@ -195,14 +196,15 @@ class RankingTab(Tab):
                     "won": record["won"], "lost": record["lost"], "drawn": record["drawn"],
                 }
 
-            # Players added by the membership module after the snapshot.
+            # Players not in the starting snapshot must start fresh each replay.
+            # Using their current rating here would apply every saved match again
+            # whenever the tab refreshes.
             for player in self.store.data["players"]:
                 if player["sport"] != sport or player["id"] in records:
                     continue
                 records[player["id"]] = {
-                    "member": player["id"], "rating": player["rating"],
-                    "won": player.get("wins", 0), "lost": player.get("losses", 0),
-                    "drawn": player.get("draws", 0),
+                    "member": player["id"], "rating": START_RATING,
+                    "won": 0, "lost": 0, "drawn": 0,
                 }
 
             for match in ordered:
@@ -298,9 +300,10 @@ class RankingTab(Tab):
     # ------------------------------------------------------------ form actions
     def read_form(self):
         """Check the form; return a match dictionary, or None if it is invalid."""
-        people = self.store.player_choices()
+        sport = self.sport_box.get()
+        people = self.store.player_choices(sport)
         if len(people) < 2:
-            self.show_warning("Add at least two players in the Membership tab first.")
+            self.show_warning("Add at least two " + sport + " players in the Membership tab first.")
             return None
         if self.p1_box.get() == "" or self.p2_box.get() == "":
             self.show_warning("Please choose two players.")
@@ -308,6 +311,13 @@ class RankingTab(Tab):
 
         p1 = parse_id(self.p1_box.get())
         p2 = parse_id(self.p2_box.get())
+        eligible_ids = {
+            player["id"] for player in self.store.data["players"]
+            if player["sport"] == sport
+        }
+        if p1 not in eligible_ids or p2 not in eligible_ids:
+            self.show_warning("Both players must be registered for the selected sport.")
+            return None
         if p1 == p2:
             self.show_warning("Player 1 and Player 2 must be different players.")
             return None
@@ -387,15 +397,18 @@ class RankingTab(Tab):
             self.on_refresh()
 
     # ------------------------------------------------------------ called by main.py
-    def refresh(self):
-        """Override Tab.refresh(): recalculate ratings and redraw both tables."""
-        self.recalculate_rankings()
-
-        people = self.store.player_choices()
+    def update_player_choices(self, _event=None):
+        """Limit match-form choices to players registered for the selected sport."""
+        people = self.store.player_choices(self.sport_box.get())
         set_choices(self.p1_box, people)
         set_choices(self.p2_box, people)
         if len(people) > 1 and self.p1_box.get() == self.p2_box.get():
             self.p2_box.set(people[1])
+
+    def refresh(self):
+        """Override Tab.refresh(): recalculate ratings and redraw both tables."""
+        self.recalculate_rankings()
+        self.update_player_choices()
 
         self.show_leaderboard()
         self.show_matches()

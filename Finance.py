@@ -14,6 +14,7 @@ from Utils import (
     FONT_BODY,
     FONT_BOLD,
     FONT_TITLE,
+    REPORT_DIR,
     SKY_PRIMARY,
     TEXT_MAIN,
     Tab,
@@ -403,19 +404,23 @@ class FinanceTab(Tab):
             customer_id if customer_id is not None else 0
         )
 
-        total = 0.0
-        lines = []
+        cart_products = []
         for product_id, quantity in self.__cart:
             product = find_product(self.products, product_id)
             if product is None:
-                continue
+                return self.show_warning("A product in the cart is no longer available.")
+            if quantity > product["stock"]:
+                return self.show_warning("Not enough " + product["name"] + " in stock.")
+            cart_products.append((product, quantity))
+
+        total = 0.0
+        lines = []
+        for product, quantity in cart_products:
             amount = product["price"] * quantity
             total += amount
-            product["stock"] -= quantity
             lines.append(f"{product['name']} x {quantity}   {money(amount)}")
-
-        if not lines:
-            return self.show_warning("The products in the cart are no longer available.")
+        for product, quantity in cart_products:
+            product["stock"] -= quantity
         self.store.add_payment("Retail", total, f"POS sale - {customer_name} ({note})")
         self.__cart.clear()
 
@@ -557,11 +562,11 @@ class FinanceTab(Tab):
 
         filename = self.report_filename(day)
         try:
-            with open(filename, "w", encoding="utf-8") as file:
+            with open(REPORT_DIR / filename, "w", encoding="utf-8") as file:
                 file.write(self.build_report_text(day))
         except OSError as error:
             return self.show_warning("Could not write the report file:\n" + str(error))
-        self.show_info("Report saved", "Daily report saved to:\n" + filename)
+        self.show_info("Report saved", "Daily report saved to:\n" + str(REPORT_DIR / filename))
 
     def load_report(self):
         """Read a previously exported report back into the preview box."""
@@ -571,7 +576,7 @@ class FinanceTab(Tab):
 
         filename = self.report_filename(day)
         try:
-            with open(filename, "r", encoding="utf-8") as file:
+            with open(REPORT_DIR / filename, "r", encoding="utf-8") as file:
                 text = file.read()
         except OSError as error:
             return self.show_warning("Could not read the report file:\n" + str(error))

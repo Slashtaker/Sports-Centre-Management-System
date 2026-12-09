@@ -81,14 +81,16 @@ class SportsCentreStore:
         # 兼容别的文件读和写
         if filepath is not None:
             try:
-                with open(filepath, "r") as file:
-                    return json.load(file)
+                with open(filepath, "r", encoding="utf-8") as file:
+                    loaded = json.load(file)
+                    return loaded if isinstance(loaded, dict) else self.make_demo_data()
             except (OSError, ValueError):
                 return self.make_demo_data()
         else:
             try:
-                with open(self.filepath, "r") as file:
-                    return json.load(file)
+                with open(self.filepath, "r", encoding="utf-8") as file:
+                    loaded = json.load(file)
+                    return loaded if isinstance(loaded, dict) else self.make_demo_data()
             except (OSError, ValueError):
                 return self.make_demo_data()
 
@@ -96,11 +98,11 @@ class SportsCentreStore:
         # if no filepath is provided, use the default filepath
         # 兼容别的文件读和写
         if filepath is not None and data is not None:
-            with open(filepath, "w") as file:
-                json.dump(data, file, indent=1)
+            with open(filepath, "w", encoding="utf-8") as file:
+                json.dump(data, file, indent=1, ensure_ascii=False)
         else:
-            with open(self.filepath, "w") as file:
-                json.dump(self.data, file, indent=1)
+            with open(self.filepath, "w", encoding="utf-8") as file:
+                json.dump(self.data, file, indent=1, ensure_ascii=False)
 
     def new_id(self) -> int:
         next_id = self.data["next_id"]
@@ -148,11 +150,12 @@ class SportsCentreStore:
             return player["name"]
         return self.member_name(player_id)
 
-    def player_choices(self):
-        """Dropdown text for ranking forms: 'id - name (sport)'."""
+    def player_choices(self, sport=None):
+        """Dropdown text for ranking forms, optionally limited to one sport."""
         choices = []
         for player in self.data.get("players", []):
-            choices.append(f"{player['id']} - {player['name']} ({player['sport']})")
+            if sport is None or player["sport"] == sport:
+                choices.append(f"{player['id']} - {player['name']} ({player['sport']})")
         return choices
 
     def find_booking(self, court_id, day, hour):

@@ -3,15 +3,17 @@
 # Application (E) : Sports Centre Management System
 # Module          : Coaching & Class Management Module (one tab of main.py)
 
-import tkinter as tk
-from tkinter import ttk, messagebox
-from datetime import datetime
+import math
 import os
+import tkinter as tk
+from datetime import datetime
+from tkinter import messagebox, ttk
 
 # Shared colours, fonts, and UI helpers
 from Utils import (
     BG_MAIN,
     CARD_WHITE,
+    COACHING_FILE,
     TEXT_MUTED,
     FONT_BODY,
     FONT_BOLD,
@@ -25,7 +27,7 @@ from Utils import (
 #  Section 1 : Constants ( values used by the whole module )
 # ============================================================
 
-file_name = "coaching_data.txt"         # Store coaching records in this file
+file_name = str(COACHING_FILE)          # Store coaching records beside the application
 max_daily_hours = 8                     # Coach working hours per day
 date_format = "%d-%b-%Y"                # Date format : 22-NOV-2026
 
@@ -76,7 +78,7 @@ class Session:
 
     # Setters : Data checked before saving
     def set_hours(self, hours):
-        if hours < 0.5 or hours > max_daily_hours:
+        if not math.isfinite(hours) or hours < 0.5 or hours > max_daily_hours:
             raise ValueError("Hours must be in between 0.5 and 8.")
         self.__hours = hours
 
@@ -86,7 +88,7 @@ class Session:
         self.__participants = participants
 
     # Calculation
-    def get_type(self):
+    def get_type(self) -> str:
         return "Session"
 
     def get_total_fee(self):
@@ -110,7 +112,7 @@ class PrivateSession(Session):
         super().__init__(session_id, coach, sport, date, hours, 1)   # super() calls the parent class
 
     # Override : Replace the parent's version of the method
-    def get_type(self):
+    def get_type(self) -> str:
         return "Private"
 
     def get_commission_rate(self):
@@ -118,7 +120,7 @@ class PrivateSession(Session):
 
 class GroupClass(Session):
     """Child class : One coach teaches many students."""
-    def get_type(self):
+    def get_type(self) -> str:
         return "Group"
 
     # Override : Every student pays the hourly fee
@@ -156,7 +158,7 @@ def load_sessions():
     if not os.path.exists(file_name):
         return sessions                             # First running : NO file yet
     try:
-        with open(file_name, "r") as file:
+        with open(file_name, "r", encoding="utf-8") as file:
             for line in file:
                 parts = line.strip().split("|")
                 try:
@@ -164,18 +166,17 @@ def load_sessions():
                                                  parts[4], float(parts[5]), int(parts[6])))
                 except (ValueError, IndexError):
                     continue                        # Skip an empty or damaged line
-    except IOError:
+    except (OSError, UnicodeError):
         messagebox.showwarning("File Error!", "Could not read " + file_name)
     return sessions
 
 def save_sessions(sessions):
     """Write all session records back into the file."""
     try:
-        with open(file_name, "w") as file:
-            for session in sessions:
-                file.write(session.to_line() + "\n")
+        with open(file_name, "w", encoding="utf-8") as file:
+            file.writelines(session.to_line() + "\n" for session in sessions)
         return True
-    except IOError:
+    except OSError:
         messagebox.showerror("File Error!", "Could not save " + file_name)
         return False
 
@@ -274,7 +275,7 @@ class CoachingTab(Tab):
         """One radio button for every choice."""
         for choice in choices:
             ttk.Radiobutton(parent, text = choice, variable = variable, value = choice,
-                            style = "Card.TRadiobutton", command = command).pack(side = "left", padx = (0, 12))
+                            style = "Card.TRadiobutton", command = command or (lambda: None)).pack(side = "left", padx = (0, 12))
 
     # ---------- Building the screen ----------
     def create_widgets(self):
@@ -357,8 +358,7 @@ class CoachingTab(Tab):
         """Clear the table, then add one row for every session in the list."""
         self.clear_table(self.table)
 
-        row_number = 0
-        for session in session_list:
+        for row_number, session in enumerate(session_list):
             if row_number % 2 == 0:
                 tag = "even"
             else:
@@ -368,7 +368,6 @@ class CoachingTab(Tab):
                 session.get_sport(), session.get_date(), session.get_hours(),
                 session.get_participants(), f"{session.get_total_fee():.2f}",
                 f"{session.get_commission():.2f}"))
-            row_number += 1
 
     def update_summary(self):
         """Add up all sessions and show one summary line."""
@@ -437,7 +436,7 @@ class CoachingTab(Tab):
             hours = float(self.hours_entry.get())
         except ValueError:
             raise ValueError("Hours must be a number.")
-        if hours < 0.5 or hours > max_daily_hours:
+        if not math.isfinite(hours) or hours < 0.5 or hours > max_daily_hours:
             raise ValueError("Hours must be in between 0.5 and 8.")
 
         participants = 1                                  # Private always has 1 student
@@ -464,9 +463,10 @@ class CoachingTab(Tab):
             self.check_daily_limit(coach, date, hours)
             new_id = generate_id(self.sessions)
             session = make_session(session_type, new_id, coach, sport, date, hours, participants)
-            self.sessions.append(session)
+            updated_sessions = self.sessions + [session]
 
-            if save_sessions(self.sessions):
+            if save_sessions(updated_sessions):
+                self.sessions = updated_sessions
                 # The fee goes to the shared payments list, so the finance tab can see it
                 self.store.add_payment("Coaching", session.get_total_fee(), "Session " + new_id)
                 self.on_refresh()
@@ -483,14 +483,19 @@ class CoachingTab(Tab):
         try:
             session_type, coach, sport, date, hours, participants = self.get_form_data()
             self.check_daily_limit(coach, date, hours, self.selected_id)
-            old_fee = find_session(self.sessions, self.selected_id).get_total_fee()
+            old_session = find_session(self.sessions, self.selected_id)
+            if old_session is None:
+                return self.show_warning("That session no longer exists.")
+            old_fee = old_session.get_total_fee()
             new_session = make_session(session_type, self.selected_id, coach, sport, date, hours, participants)
+            updated_sessions = list(self.sessions)
+            for index, session in enumerate(updated_sessions):
+                if session.get_session_id() == self.selected_id:
+                    updated_sessions[index] = new_session
+                    break
 
-            for index in range(len(self.sessions)):       # Replace the old record at the same position
-                if self.sessions[index].get_session_id() == self.selected_id:
-                    self.sessions[index] = new_session
-
-            if save_sessions(self.sessions):
+            if save_sessions(updated_sessions):
+                self.sessions = updated_sessions
                 difference = new_session.get_total_fee() - old_fee      # Only the extra fee is added
                 if difference != 0:
                     self.store.add_payment("Coaching", difference, "Adjustment " + self.selected_id)
@@ -507,8 +512,11 @@ class CoachingTab(Tab):
             return
         if self.ask_yes_no("Confirm", f"Delete session {self.selected_id}?"):     # Ask before deleting
             session = find_session(self.sessions, self.selected_id)
-            self.sessions.remove(session)
-            if save_sessions(self.sessions):
+            if session is None:
+                return self.show_warning("That session no longer exists.")
+            updated_sessions = [item for item in self.sessions if item is not session]
+            if save_sessions(updated_sessions):
+                self.sessions = updated_sessions
                 self.store.add_payment("Coaching", -session.get_total_fee(), "Refund " + self.selected_id)
                 self.on_refresh()
                 self.status_label.config(text = f"Session {self.selected_id} deleted.")
