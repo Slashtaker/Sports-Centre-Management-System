@@ -6,6 +6,8 @@ import tkinter as tk
 from datetime import date
 from tkinter import messagebox, ttk
 
+from tkcalendar import DateEntry
+
 from Utils import (
     BORDER_GREY,
     CARD_WHITE,
@@ -17,7 +19,6 @@ from Utils import (
     Tab,
     make_table,
     money,
-    open_calendar,
     set_choices,
     warn,
 )
@@ -216,8 +217,20 @@ class FinanceTab(Tab):
         top = ttk.Frame(parent)
         top.pack(fill="x", pady=(0, 8))
         ttk.Label(top, text="Date (YYYY-MM-DD):").pack(side="left")
-        ttk.Entry(top, textvariable=self.report_date, width=14).pack(
-            side="left", padx=6
+        self.report_date_entry = DateEntry(
+            top,
+            textvariable=self.report_date,
+            width=13,
+            date_pattern="yyyy-mm-dd",
+            state="readonly",
+            background=SKY_PRIMARY,
+            foreground="white",
+            borderwidth=1,
+        )
+        self.report_date_entry.set_date(date.fromisoformat(self.store.today))
+        self.report_date_entry.pack(side="left", padx=6)
+        self.report_date_entry.bind(
+            "<<DateEntrySelected>>", lambda _e: self.on_show_summary()
         )
         ttk.Button(
             top,
@@ -225,9 +238,6 @@ class FinanceTab(Tab):
             style="Primary.TButton",
             command=self.on_show_summary,
         ).pack(side="left")
-        ttk.Button(top, text="Select Date", command=self.open_date_picker).pack(
-            side="left", padx=6
-        )
 
         box = ttk.LabelFrame(parent, text="Revenue by category", padding=10)
         box.pack(fill="x", pady=(0, 8))
@@ -491,13 +501,6 @@ class FinanceTab(Tab):
             return warn("Enter the date as YYYY-MM-DD.")
         self.refresh_summary()
 
-    def open_date_picker(self):
-        open_calendar(
-            self.frame.winfo_toplevel(),
-            self.report_date,
-            self.store.today,
-            self.on_show_summary,
-        )
 
     def refresh_summary(self):
         """Fill in the four category totals, the grand total and the payment table."""
