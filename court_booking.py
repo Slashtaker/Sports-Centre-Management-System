@@ -316,7 +316,7 @@ class BookingTab(Tab):
         self.store.create_booking(court[0], day, start, hrs, member_id, price)
 
         self.show_info("Booked", f"{court[1]} booked on {day}.\nPaid: {money(price)}")
-        self.on_refresh()
+        self.request_refresh()
 
     def cancel_booking(self):
         selected = self.booking_table.selection()
@@ -324,15 +324,15 @@ class BookingTab(Tab):
             return self.show_warning("Select a booking in the table first.")
 
         booking_id = int(selected[0])
-        for booking in self.store.data["bookings"]:
-            if booking["id"] == booking_id:
-                if self.ask_yes_no(
-                    "Cancel booking",
-                    f"Cancel booking {booking_id} and refund {money(booking['paid'])}?",
-                ):
-                    self.store.cancel_booking(booking_id)
-                    self.on_refresh()
-                return
+        booking = self.store.get_booking(booking_id)
+        if booking is None:
+            return
+        if self.ask_yes_no(
+            "Cancel booking",
+            f"Cancel booking {booking_id} and refund {money(booking['paid'])}?",
+        ):
+            self.store.cancel_booking(booking_id)
+            self.request_refresh()
 
     # Override Tab.refresh(): redraw the grid and table when data changes.
     def refresh(self):

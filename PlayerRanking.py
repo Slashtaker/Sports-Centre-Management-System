@@ -45,25 +45,7 @@ class RankingTab(Tab):
 
     # ------------------------------------------------------------ data setup
     def prepare_data(self):
-        data = self.store.data
-        data.setdefault("players", [])
-        data.setdefault("matches", [])
-        data.setdefault("rankings", {})
-        data.setdefault("base_rankings", {})
-
-        for sport in SPORTS:
-            data["rankings"].setdefault(sport, [])
-            # Keep a snapshot of the starting ratings, but only create it once.
-            if sport not in data["base_rankings"]:
-                data["base_rankings"][sport] = []
-                for record in data["rankings"][sport]:
-                    data["base_rankings"][sport].append({
-                        "member": record["member"],
-                        "rating": record["rating"],
-                        "won": record.get("won", 0),
-                        "lost": record.get("lost", 0),
-                        "drawn": record.get("drawn", 0),
-                    })
+        self.store.prepare_ranking_data()
 
     # ------------------------------------------------------------ UI
     def build_ui(self):
@@ -96,6 +78,7 @@ class RankingTab(Tab):
         self.sport_box = ttk.Combobox(form, values=SPORTS, state="readonly", width=14)
         self.sport_box.current(0)
         self.sport_box.grid(row=1, column=0, padx=6)
+        self.sport_box.bind("<<ComboboxSelected>>", self.update_player_choices)
 
         self.p1_box = ttk.Combobox(form, values=[], state="readonly", width=22)
         self.p1_box.grid(row=1, column=1, padx=6)
@@ -155,10 +138,7 @@ class RankingTab(Tab):
         return "{} - {}".format(player_id, self.store.player_name(player_id))
 
     def find_match(self, match_id):
-        for match in self.store.data["matches"]:
-            if match["id"] == match_id:
-                return match
-        return None
+        return self.store.find_match(match_id)
 
     def sort_matches_by_date(self, matches):
         """Simple bubble sort: oldest first (date, then id)."""
@@ -184,25 +164,27 @@ class RankingTab(Tab):
     # ------------------------------------------------------------ Elo rating
     def recalculate_rankings(self):
         """Rebuild every leaderboard from the match list and sync the players."""
-        ordered = self.sort_matches_by_date(self.store.data["matches"])
+        data = self.store.data
+        ordered = self.sort_matches_by_date(data["matches"])
 
         for sport in SPORTS:
             records = {}
             # Start from the saved starting rankings.
-            for record in self.store.data["base_rankings"][sport]:
+            for record in data["base_rankings"][sport]:
                 records[record["member"]] = {
                     "member": record["member"], "rating": record["rating"],
                     "won": record["won"], "lost": record["lost"], "drawn": record["drawn"],
                 }
 
-            # Players added by the membership module after the snapshot.
-            for player in self.store.data["players"]:
+            # Players not in the starting snapshot must start fresh each replay.
+            # Using their current rating here would apply every saved match again
+            # whenever the tab refreshes.
+            for player in data["players"]:
                 if player["sport"] != sport or player["id"] in records:
                     continue
                 records[player["id"]] = {
-                    "member": player["id"], "rating": player["rating"],
-                    "won": player.get("wins", 0), "lost": player.get("losses", 0),
-                    "drawn": player.get("draws", 0),
+                    "member": player["id"], "rating": START_RATING,
+                    "won": 0, "lost": 0, "drawn": 0,
                 }
 
             for match in ordered:
@@ -240,23 +222,15 @@ class RankingTab(Tab):
                 b["rating"] -= change
 
             ranked = self.sort_players_by_rating(list(records.values()))
-            self.store.data["rankings"][sport] = ranked
-
-            # Copy the new rating back to the membership player records.
-            for record in ranked:
-                player = self.store.find_player(record["member"])
-                if player is not None:
-                    player["rating"] = record["rating"]
-                    player["wins"] = record["won"]
-                    player["losses"] = record["lost"]
-                    player["draws"] = record["drawn"]
+            self.store.save_rankings(sport, ranked)
 
     # ------------------------------------------------------------ show data
     def show_leaderboard(self, _event=None):
         self.clear_table(self.board_table)
 
         sport = self.board_box.get()
-        for idx, record in enumerate(self.store.data["rankings"][sport]):
+        rankings = self.store.data["rankings"]
+        for idx, record in enumerate(rankings[sport]):
             played = record["won"] + record["lost"] + record["drawn"]
             win_percent = 0
             if played > 0:
@@ -298,9 +272,10 @@ class RankingTab(Tab):
     # ------------------------------------------------------------ form actions
     def read_form(self):
         """Check the form; return a match dictionary, or None if it is invalid."""
-        people = self.store.player_choices()
+        sport = self.sport_box.get()
+        people = self.store.player_choices(sport)
         if len(people) < 2:
-            self.show_warning("Add at least two players in the Membership tab first.")
+            self.show_warning("Add at least two " + sport + " players in the Membership tab first.")
             return None
         if self.p1_box.get() == "" or self.p2_box.get() == "":
             self.show_warning("Please choose two players.")
@@ -308,6 +283,13 @@ class RankingTab(Tab):
 
         p1 = parse_id(self.p1_box.get())
         p2 = parse_id(self.p2_box.get())
+        players = self.store.data["players"]
+        eligible_ids = {
+            player["id"] for player in players if player["sport"] == sport
+        }
+        if p1 not in eligible_ids or p2 not in eligible_ids:
+            self.show_warning("Both players must be registered for the selected sport.")
+            return None
         if p1 == p2:
             self.show_warning("Player 1 and Player 2 must be different players.")
             return None
@@ -355,11 +337,10 @@ class RankingTab(Tab):
         form = self.read_form()
         if form is None:
             return
-        form["id"] = self.store.new_id()
-        self.store.data["matches"].append(form)
-        self.show_info("Recorded", "Match #{} has been recorded.".format(form["id"]))
+        match = self.store.add_match(form)
+        self.show_info("Recorded", "Match #{} has been recorded.".format(match["id"]))
         self.clear_form()
-        self.on_refresh()
+        self.request_refresh()
 
     def update_match(self):
         selected = self.match_table.selection()
@@ -371,9 +352,10 @@ class RankingTab(Tab):
         match = self.find_match(int(selected[0]))
         if match is None:
             return self.show_warning("That match no longer exists.")
-        match.update(form)
+        if not self.store.update_match(match["id"], form):
+            return self.show_warning("That match no longer exists.")
         self.show_info("Updated", "Match #{} has been updated.".format(match["id"]))
-        self.on_refresh()
+        self.request_refresh()
 
     def delete_match(self):
         selected = self.match_table.selection()
@@ -383,19 +365,22 @@ class RankingTab(Tab):
         if match is None:
             return
         if self.ask_yes_no("Delete match", "Delete match #{}? Rankings will be recalculated.".format(match["id"])):
-            self.store.data["matches"].remove(match)
-            self.on_refresh()
+            self.store.delete_match(match["id"])
+            self.request_refresh()
 
     # ------------------------------------------------------------ called by main.py
-    def refresh(self):
-        """Override Tab.refresh(): recalculate ratings and redraw both tables."""
-        self.recalculate_rankings()
-
-        people = self.store.player_choices()
+    def update_player_choices(self, _event=None):
+        """Limit match-form choices to players registered for the selected sport."""
+        people = self.store.player_choices(self.sport_box.get())
         set_choices(self.p1_box, people)
         set_choices(self.p2_box, people)
         if len(people) > 1 and self.p1_box.get() == self.p2_box.get():
             self.p2_box.set(people[1])
+
+    def refresh(self):
+        """Override Tab.refresh(): recalculate ratings and redraw both tables."""
+        self.recalculate_rankings()
+        self.update_player_choices()
 
         self.show_leaderboard()
         self.show_matches()

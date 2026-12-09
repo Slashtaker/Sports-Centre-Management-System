@@ -3,9 +3,8 @@
 # Family).
 # TAN GAO SHEN
 
-import tkinter as tk
-from tkinter import ttk
 from datetime import date, timedelta
+from tkinter import ttk
 
 # Shared settings and helpers come from Utils.  Importing from main.py here
 # would create a circular import, because main.py imports this module.
@@ -38,8 +37,7 @@ class MembershipTab(Tab):
     def __init__(self, notebook, store, on_refresh):
         super().__init__(notebook, store, on_refresh, title="  Membership")
 
-        # older json files have no "players" list yet, so create an empty one
-        self.store.data.setdefault("players", [])
+        self.store.ensure_membership_data()
         self.build_ui()
 
     def build_ui(self):
@@ -146,15 +144,14 @@ class MembershipTab(Tab):
             if m["phone"] == phone:
                 return self.show_warning(f"This phone number is already registered to {m['name']}.")
 
-        fee, discount, days = PLANS[plan]
+        fee, _discount, days = PLANS[plan]
         if not self.ask_yes_no("Confirm registration", f"Register {name} on the {plan} plan?\nFee: {money(fee)}"):
             return
 
-        member_id = self.store.new_id()
         expires = "-" if days == 0 else str(date.today() + timedelta(days=days))
-        self.store.data["members"].append({
-            "id": member_id, "name": name, "phone": phone,
-            "dob": dob, "plan": plan, "expires": expires,
+        member_id = self.store.add_member({
+            "name": name, "phone": phone, "dob": dob,
+            "plan": plan, "expires": expires,
         })
         if fee > 0:
             self.store.add_payment("Membership", fee, f"Member #{member_id} ({plan})")
@@ -163,7 +160,7 @@ class MembershipTab(Tab):
             entry.delete(0, "end")
 
         self.show_info("Registered", f"{name} is now member #{member_id}.\nPaid: {money(fee)}")
-        self.on_refresh()
+        self.request_refresh()
 
     def selected_member(self):
         selected = self.member_table.selection()
@@ -171,17 +168,14 @@ class MembershipTab(Tab):
             self.show_warning("Select a member in the table first.")
             return None
         member_id = int(selected[0])
-        for m in self.store.data["members"]:
-            if m["id"] == member_id:
-                return m
-        return None
+        return self.store.find_member(member_id)
 
     def renew_member(self):
         m = self.selected_member()
         if m is None:
             return
 
-        fee, discount, days = PLANS[m["plan"]]
+        fee, _discount, days = PLANS[m["plan"]]
         if days == 0:
             return self.show_warning("Pay-As-You-Go members do not need to renew.")
 
@@ -195,9 +189,10 @@ class MembershipTab(Tab):
         if not self.ask_yes_no("Renew membership", f"Renew {m['name']} ({m['plan']}) until {new_expiry}?\nFee: {money(fee)}"):
             return
 
-        m["expires"] = new_expiry
+        if not self.store.update_member_expiry(m["id"], new_expiry):
+            return self.show_warning("That member no longer exists.")
         self.store.add_payment("Membership", fee, f"Renew #{m['id']} ({m['plan']})")
-        self.on_refresh()
+        self.request_refresh()
 
     def delete_member(self):
         m = self.selected_member()
@@ -211,12 +206,8 @@ class MembershipTab(Tab):
         if not self.ask_yes_no("Delete member", f"Delete member #{m['id']} {m['name']}?\nMembership fees are not refunded."):
             return
 
-        self.store.data["members"].remove(m)
-        # keep the player's ranking record, just unlink it from the deleted member
-        for p in self.store.data["players"]:
-            if p["member"] == m["id"]:
-                p["member"] = 0
-        self.on_refresh()
+        self.store.delete_member(m["id"])
+        self.request_refresh()
 
     # ================================================================ players
 
@@ -237,14 +228,14 @@ class MembershipTab(Tab):
             if p["name"].lower() == name.lower() and p["sport"] == sport:
                 return self.show_warning(f"{name} is already a {sport} player.")
 
-        player_id = self.store.new_id()
-        self.store.data["players"].append({
-            "id": player_id, "name": name, "sport": sport, "member": member_id,
-            "rating": START_RATING, "wins": 0, "losses": 0, "joined": self.store.today,
+        self.store.add_player({
+            "name": name, "sport": sport, "member": member_id,
+            "rating": START_RATING, "wins": 0, "losses": 0,
+            "joined": self.store.today,
         })
         self.player_entry.delete(0, "end")
         self.show_info("Player added", f"{name} added to {sport} rankings (rating {START_RATING}).")
-        self.on_refresh()
+        self.request_refresh()
 
     def delete_player(self):
         selected = self.player_table.selection()
@@ -252,20 +243,21 @@ class MembershipTab(Tab):
             return self.show_warning("Select a player in the table first.")
 
         player_id = int(selected[0])
-        for p in self.store.data["players"]:
-            if p["id"] == player_id:
-                if self.ask_yes_no("Remove player", f"Remove {p['name']} ({p['sport']}) from the rankings?"):
-                    self.store.data["players"].remove(p)
-                    self.on_refresh()
-                return
+        player = self.store.find_player(player_id)
+        if player is None:
+            return
+        if self.ask_yes_no("Remove player", f"Remove {player['name']} ({player['sport']}) from the rankings?"):
+            self.store.delete_player(player_id)
+            self.request_refresh()
 
     # refresh both tables when anything changes
     # Override Tab.refresh(): rebuild both tables after any data change.
     def refresh(self):
         self.update_plan_info()
+        data = self.store.data
 
         self.clear_table(self.member_table)
-        for idx, m in enumerate(self.store.data["members"]):
+        for idx, m in enumerate(data["members"]):
             if m["expires"] == "-":
                 status = "No expiry"
             elif m["expires"] >= self.store.today:
@@ -284,7 +276,7 @@ class MembershipTab(Tab):
         set_choices(self.link_box, ["0 - Not a member"] + self.store.member_choices()[1:])
 
         self.clear_table(self.player_table)
-        for idx, p in enumerate(self.store.data["players"]):
+        for idx, p in enumerate(data["players"]):
             member = self.store.member_name(p["member"]) if p["member"] != 0 else "-"
             tag = "even" if idx % 2 == 0 else "odd"
             values = (p["id"], p["name"], p["sport"], member, p["rating"], p["wins"], p["losses"])
