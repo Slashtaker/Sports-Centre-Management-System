@@ -28,23 +28,20 @@ class RankingLogicTests(unittest.TestCase):
             "rankings": {sport: [] for sport in SPORTS},
             "base_rankings": {sport: [] for sport in SPORTS},
         }
-        store = SimpleNamespace(
-            data=data,
-            find_player=lambda player_id: next(
-                (player for player in players if player["id"] == player_id), None
-            ),
-        )
-        tab = object.__new__(RankingTab)
-        tab.store = store
+        with tempfile.TemporaryDirectory() as directory:
+            store = SportsCentreStore(Path(directory) / "data.json")
+            store.data = data
+            tab = object.__new__(RankingTab)
+            tab.store = store
 
-        tab.recalculate_rankings()
-        first_result = [player["rating"] for player in players]
-        tab.recalculate_rankings()
-        second_result = [player["rating"] for player in players]
+            tab.recalculate_rankings()
+            first_result = [player["rating"] for player in store.data["players"]]
+            tab.recalculate_rankings()
+            second_result = [player["rating"] for player in store.data["players"]]
 
         self.assertEqual(first_result, second_result)
-        self.assertGreater(players[0]["rating"], 1000)
-        self.assertLess(players[1]["rating"], 1000)
+        self.assertGreater(first_result[0], 1000)
+        self.assertLess(first_result[1], 1000)
 
 
 class UserInputLogicTests(unittest.TestCase):
@@ -86,16 +83,74 @@ class UserInputLogicTests(unittest.TestCase):
             self.assertEqual(payment["date"], booking["date"])
 
     def test_player_choices_can_be_limited_to_a_sport(self):
-        store = cast(Any, object.__new__(SportsCentreStore))
-        store._SportsCentreStore__data = {
-            "players": [
-                {"id": 1, "name": "A", "sport": "Badminton"},
-                {"id": 2, "name": "B", "sport": "Tennis"},
-            ]
-        }
+        with tempfile.TemporaryDirectory() as directory:
+            store = SportsCentreStore(Path(directory) / "data.json")
+            store.data = {
+                "next_id": 2,
+                "members": [],
+                "players": [
+                    {"id": 1, "name": "A", "sport": "Badminton"},
+                    {"id": 2, "name": "B", "sport": "Tennis"},
+                ],
+            }
 
-        self.assertEqual(store.player_choices("Badminton"), ["1 - A (Badminton)"])
-        self.assertEqual(len(store.player_choices()), 2)
+            self.assertEqual(store.player_choices("Badminton"), ["1 - A (Badminton)"])
+            self.assertEqual(len(store.player_choices()), 2)
+
+    def test_store_data_is_a_detached_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SportsCentreStore(Path(directory) / "data.json")
+            store.data = {"next_id": 1, "members": [{"id": 1, "name": "A"}]}
+
+            snapshot = store.data
+            snapshot["members"][0]["name"] = "Changed outside the store"
+            snapshot["members"].append({"id": 2, "name": "B"})
+
+            self.assertEqual(store.data["members"], [{"id": 1, "name": "A"}])
+
+    def test_store_controls_member_and_booking_mutations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SportsCentreStore(Path(directory) / "data.json")
+            store.data = {
+                "next_id": 4,
+                "members": [{"id": 1, "name": "A", "expires": "-"}],
+                "players": [{"id": 2, "name": "A", "sport": "Tennis", "member": 1}],
+                "bookings": [],
+                "payments": [],
+            }
+
+            booking_id = store.create_booking("B1", store.today, 9, 1, 0, 20.0)
+            booking_copy = store.get_booking(booking_id)
+            assert booking_copy is not None
+            booking_copy["paid"] = 1000.0
+            saved_booking = store.get_booking(booking_id)
+            assert saved_booking is not None
+            self.assertEqual(saved_booking["paid"], 20.0)
+            self.assertTrue(store.cancel_booking(booking_id))
+            self.assertEqual([payment["amount"] for payment in store.data["payments"]], [20.0, -20.0])
+
+            self.assertTrue(store.delete_member(1))
+            self.assertEqual(store.data["players"][0]["member"], 0)
+
+    def test_retail_sale_validates_all_stock_before_updating_anything(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SportsCentreStore(Path(directory) / "data.json")
+            store.data = {
+                "next_id": 1,
+                "members": [],
+                "products": [
+                    {"id": 1, "name": "Water", "price": 2.0, "stock": 2},
+                    {"id": 2, "name": "Towel", "price": 18.0, "stock": 0},
+                ],
+                "payments": [],
+            }
+
+            with self.assertRaises(ValueError):
+                store.complete_retail_sale([(1, 1), (2, 1)], "Test sale")
+
+            data = store.data
+            self.assertEqual(data["products"][0]["stock"], 2)
+            self.assertEqual(data["payments"], [])
 
     def test_coaching_rejects_non_finite_hours(self):
         for hours in (float("nan"), float("inf"), float("-inf")):
@@ -133,33 +188,35 @@ class UserInputLogicTests(unittest.TestCase):
         session = make_session("Private", "S001", "Coach", "Swimming",
                                "10-JAN-2026", 1, 1)
         tab = cast(Any, object.__new__(CoachingTab))
-        tab.selected_id = "S001"
-        tab.sessions = [session]
+        tab._CoachingTab__selected_id = "S001"
+        tab._CoachingTab__sessions = [session]
         tab.ask_yes_no = lambda title, message: True
 
         with patch("coaching.save_sessions", return_value=False):
             tab.delete_session()
 
-        self.assertEqual(tab.sessions, [session])
+        self.assertEqual([item.get_session_id() for item in tab.sessions], ["S001"])
 
     def test_checkout_rechecks_stock_before_charging(self):
-        product = {"id": 1, "name": "Water", "price": 2.0, "stock": 1}
         warnings = []
         tab = cast(Any, object.__new__(FinanceTab))
         tab._FinanceTab__cart = [(1, 2)]
-        tab.products = [product]
         tab.method_box = SimpleNamespace(get=lambda: "Cash")
         tab.customer_box = SimpleNamespace(get=lambda: "0 - Walk-in guest")
+
+        def fail_sale(_cart, _reference):
+            raise ValueError("Not enough Water in stock.")
+
         tab.store = SimpleNamespace(
             member_name=lambda _member_id: "Walk-in guest",
-            add_payment=lambda *_args: self.fail("An invalid checkout must not charge"),
+            complete_retail_sale=fail_sale,
         )
         tab.show_warning = warnings.append
 
         tab.checkout()
 
-        self.assertEqual(product["stock"], 1)
         self.assertEqual(len(warnings), 1)
+        self.assertIn("Not enough Water", warnings[0])
 
 
 if __name__ == "__main__":

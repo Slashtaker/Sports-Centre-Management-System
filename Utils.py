@@ -45,8 +45,11 @@ def money(amount):
     return f"RM {amount:.2f}"
 
 
-def warn(message):
-    messagebox.showwarning("Check your input", message)
+def warn(message, parent=None):
+    if parent is None:
+        messagebox.showwarning("Check your input", message)
+    else:
+        messagebox.showwarning("Check your input", message, parent=parent)
 
 
 def parse_id(text):
@@ -101,7 +104,7 @@ class Tab:
     def __init__(self, notebook, store, on_refresh, title="") -> None:
         self.notebook = notebook
         self.store = store
-        self.on_refresh = on_refresh
+        self.__on_refresh = on_refresh
         self.frame = ttk.Frame(notebook, padding=18)
         if title:
             self.set_title(title)
@@ -110,6 +113,10 @@ class Tab:
         """Register self.frame as a tab in the left sidebar."""
         self.notebook.add(self.frame, text=title)
 
+    def request_refresh(self):
+        """Refresh every tab and save through the main app's callback."""
+        self.__on_refresh()
+
     def clear_table(self, table):
         """Delete every row so the table can be rebuilt from the current data."""
         for row in table.get_children():
@@ -117,15 +124,15 @@ class Tab:
 
     def show_info(self, title, message):
         """Show an information pop-up with the same style in every module."""
-        messagebox.showinfo(title, message)
+        messagebox.showinfo(title, message, parent=self.frame.winfo_toplevel())
 
     def show_warning(self, message):
         """Show the standard 'check your input' warning pop-up."""
-        warn(message)
+        warn(message, parent=self.frame.winfo_toplevel())
 
     def ask_yes_no(self, title, message):
         """Ask for confirmation; returns True only when the user presses Yes."""
-        return messagebox.askyesno(title, message)
+        return messagebox.askyesno(title, message, parent=self.frame.winfo_toplevel())
 
     def refresh(self):
         """Base version: each tab replaces this with its own refresh logic."""

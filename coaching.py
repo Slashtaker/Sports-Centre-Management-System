@@ -6,6 +6,7 @@
 import math
 import os
 import tkinter as tk
+from copy import deepcopy
 from datetime import datetime
 from tkinter import messagebox, ttk
 
@@ -248,8 +249,8 @@ class CoachingTab(Tab):
     """
     def __init__(self, notebook, store, refresh_all):
         super().__init__(notebook, store, refresh_all, title="  Coaching & Classes")
-        self.sessions = load_sessions()     # list of Session objects
-        self.selected_id = ""               # ID of the row that the user clicked
+        self.__sessions = load_sessions()   # Private list of Session objects
+        self.__selected_id = ""              # ID of the row that the user clicked
 
         # StringVar holds the value chosen by a group of radio buttons
         self.type_var = tk.StringVar(value = "Private")
@@ -340,6 +341,16 @@ class CoachingTab(Tab):
 
         self.toggle_participants()          # Starts locked because Private is chosen first
 
+    @property
+    def sessions(self):
+        """Return a read-only view of the session list."""
+        return tuple(deepcopy(self.__sessions))
+
+    @property
+    def selected_id(self):
+        """Return the selected session id without exposing it for assignment."""
+        return self.__selected_id
+
     # ---------- Override Tab.refresh(): called by main.py after any tab saves ----------
     def refresh(self):
         self.show_records(self.sessions)
@@ -387,7 +398,7 @@ class CoachingTab(Tab):
 
     def clear_form(self):
         """Empty every input box."""
-        self.selected_id = ""
+        self.__selected_id = ""
         self.selected_label.config(text = "Click a row in the table to edit or delete it.")
         for box in (self.coach_entry, self.date_entry, self.hours_entry):
             box.delete(0, tk.END)
@@ -404,7 +415,7 @@ class CoachingTab(Tab):
         if session is None:
             return
 
-        self.selected_id = session.get_session_id()
+        self.__selected_id = session.get_session_id()
         self.selected_label.config(text = "Editing session " + self.selected_id + " : change the details, then click Update.")
         self.type_var.set(session.get_type())
         self.toggle_participants()
@@ -463,13 +474,13 @@ class CoachingTab(Tab):
             self.check_daily_limit(coach, date, hours)
             new_id = generate_id(self.sessions)
             session = make_session(session_type, new_id, coach, sport, date, hours, participants)
-            updated_sessions = self.sessions + [session]
+            updated_sessions = self.__sessions + [session]
 
             if save_sessions(updated_sessions):
-                self.sessions = updated_sessions
+                self.__sessions = updated_sessions
                 # The fee goes to the shared payments list, so the finance tab can see it
                 self.store.add_payment("Coaching", session.get_total_fee(), "Session " + new_id)
-                self.on_refresh()
+                self.request_refresh()
                 self.clear_form()
                 self.status_label.config(text = f"Session {new_id} added. Fee : {money(session.get_total_fee())}")
         except ValueError as error:
@@ -495,11 +506,11 @@ class CoachingTab(Tab):
                     break
 
             if save_sessions(updated_sessions):
-                self.sessions = updated_sessions
+                self.__sessions = updated_sessions
                 difference = new_session.get_total_fee() - old_fee      # Only the extra fee is added
                 if difference != 0:
                     self.store.add_payment("Coaching", difference, "Adjustment " + self.selected_id)
-                self.on_refresh()
+                self.request_refresh()
                 self.status_label.config(text = f"Session {self.selected_id} updated.")
                 self.clear_form()
         except ValueError as error:
@@ -514,11 +525,14 @@ class CoachingTab(Tab):
             session = find_session(self.sessions, self.selected_id)
             if session is None:
                 return self.show_warning("That session no longer exists.")
-            updated_sessions = [item for item in self.sessions if item is not session]
+            updated_sessions = [
+                item for item in self.sessions
+                if item.get_session_id() != self.selected_id
+            ]
             if save_sessions(updated_sessions):
-                self.sessions = updated_sessions
+                self.__sessions = updated_sessions
                 self.store.add_payment("Coaching", -session.get_total_fee(), "Refund " + self.selected_id)
-                self.on_refresh()
+                self.request_refresh()
                 self.status_label.config(text = f"Session {self.selected_id} deleted.")
                 self.clear_form()
 

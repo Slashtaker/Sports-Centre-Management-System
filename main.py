@@ -1,6 +1,7 @@
 
 import json
 import tkinter as tk
+from copy import deepcopy
 from datetime import date, timedelta
 from tkinter import ttk
 from typing import Any
@@ -109,18 +110,22 @@ class SportsCentreStore:
             "base_rankings": {sport: [] for sport in SPORTS},
         }
 
-    @property
-    def data(self) -> dict[str, Any]:
-        # Load only on the first access, then cache it
+    def __get_data(self) -> dict[str, Any]:
+        """Return the internal data for store methods only."""
         if self.__data is None:
             self.__data = self.load()
         return self.__data
+
+    @property
+    def data(self) -> dict[str, Any]:
+        """Return a snapshot so callers cannot change stored data accidentally."""
+        return deepcopy(self.__get_data())
 
     @data.setter
     def data(self, new_data: dict[str, Any]) -> None:
         if not isinstance(new_data, dict):
             raise TypeError("Data must be a dictionary.")
-        self.__data = new_data
+        self.__data = deepcopy(new_data)
         self.save()
 
     def load(self, filepath: str | None = None) -> dict[str, Any]:
@@ -149,45 +154,114 @@ class SportsCentreStore:
                 json.dump(data, file, indent=1, ensure_ascii=False)
         else:
             with open(self.filepath, "w", encoding="utf-8") as file:
-                json.dump(self.data, file, indent=1, ensure_ascii=False)
+                json.dump(self.__get_data(), file, indent=1, ensure_ascii=False)
 
     def new_id(self) -> int:
-        next_id = self.data["next_id"]
+        data = self.__get_data()
+        next_id = data["next_id"]
         if not isinstance(next_id, int):
             raise TypeError("next_id must be an integer.")
         next_id += 1
-        self.data["next_id"] = next_id
+        data["next_id"] = next_id
         return next_id
 
     def add_payment(self, category, amount, reference):
-        self.data["payments"].append({"date": self.today, "category": category, "amount": amount, "reference": reference})
+        self.__get_data()["payments"].append({
+            "date": self.today, "category": category,
+            "amount": amount, "reference": reference,
+        })
+
+    def ensure_finance_data(self):
+        """Create finance collections for older data files."""
+        data = self.__get_data()
+        data.setdefault("products", [])
+        data.setdefault("payments", [])
+
+    def ensure_membership_data(self):
+        """Create the player collection for older data files."""
+        self.__get_data().setdefault("players", [])
+
+    def prepare_ranking_data(self):
+        """Create ranking collections and snapshot any legacy starting ratings."""
+        data = self.__get_data()
+        data.setdefault("players", [])
+        data.setdefault("matches", [])
+        data.setdefault("rankings", {})
+        data.setdefault("base_rankings", {})
+
+        for sport in SPORTS:
+            data["rankings"].setdefault(sport, [])
+            if sport not in data["base_rankings"]:
+                data["base_rankings"][sport] = []
+                for record in data["rankings"][sport]:
+                    data["base_rankings"][sport].append({
+                        "member": record["member"],
+                        "rating": record["rating"],
+                        "won": record.get("won", 0),
+                        "lost": record.get("lost", 0),
+                        "drawn": record.get("drawn", 0),
+                    })
 
     def member_name(self, member_id):
         if member_id == 0:
             return "Walk-in guest"
-        for m in self.data["members"]:
-            if m["id"] == member_id:
-                return m["name"]
+        for member in self.__get_data()["members"]:
+            if member["id"] == member_id:
+                return member["name"]
         return "Unknown"
 
+    def find_member(self, member_id):
+        for member in self.__get_data()["members"]:
+            if member["id"] == member_id:
+                return deepcopy(member)
+        return None
+
     def member_discount(self, member_id):
-        for m in self.data["members"]:
-            if m["id"] == member_id:
-                if m["expires"] == "-" or m["expires"] >= self.today:
-                    return PLANS[m["plan"]][1]
+        for member in self.__get_data()["members"]:
+            if (member["id"] == member_id
+                    and (member["expires"] == "-" or member["expires"] >= self.today)):
+                return PLANS[member["plan"]][1]
         return 0
 
     def member_choices(self):
         choices = ["0 - Walk-in guest"]
-        for m in self.data["members"]:
-            choices.append(f"{m['id']} - {m['name']}")
+        for member in self.__get_data()["members"]:
+            choices.append(f"{member['id']} - {member['name']}")
         return choices
+
+    def add_member(self, member):
+        member_record = deepcopy(member)
+        member_record["id"] = self.new_id()
+        self.__get_data()["members"].append(member_record)
+        return member_record["id"]
+
+    def update_member_expiry(self, member_id, expires):
+        member = self.find_member(member_id)
+        if member is None:
+            return False
+        for record in self.__get_data()["members"]:
+            if record["id"] == member_id:
+                record["expires"] = expires
+                return True
+        return False
+
+    def delete_member(self, member_id):
+        data = self.__get_data()
+        for member in data["members"]:
+            if member["id"] == member_id:
+                data["members"].remove(member)
+                # Keep ranking history but unlink the player from the member.
+                for player in data.get("players", []):
+                    if player["member"] == member_id:
+                        player["member"] = 0
+                return True
+        return False
 
     def find_player(self, player_id):
         """Find a player created by the membership module, or None."""
-        for player in self.data.get("players", []):
+        for player in self.__get_data().get("players", []):
             if player["id"] == player_id:
-                return player
+                return deepcopy(player)
         return None
 
     def player_name(self, player_id):
@@ -200,31 +274,123 @@ class SportsCentreStore:
     def player_choices(self, sport=None):
         """Dropdown text for ranking forms, optionally limited to one sport."""
         choices = []
-        for player in self.data.get("players", []):
+        for player in self.__get_data().get("players", []):
             if sport is None or player["sport"] == sport:
                 choices.append(f"{player['id']} - {player['name']} ({player['sport']})")
         return choices
 
+    def add_player(self, player):
+        player_record = deepcopy(player)
+        player_record["id"] = self.new_id()
+        self.__get_data().setdefault("players", []).append(player_record)
+        return player_record["id"]
+
+    def delete_player(self, player_id):
+        players = self.__get_data().setdefault("players", [])
+        for player in players:
+            if player["id"] == player_id:
+                players.remove(player)
+                return True
+        return False
+
+    def find_match(self, match_id):
+        for match in self.__get_data().setdefault("matches", []):
+            if match["id"] == match_id:
+                return deepcopy(match)
+        return None
+
+    def add_match(self, match):
+        match_record = deepcopy(match)
+        match_record["id"] = self.new_id()
+        self.__get_data().setdefault("matches", []).append(match_record)
+        return deepcopy(match_record)
+
+    def update_match(self, match_id, changes):
+        for match in self.__get_data().setdefault("matches", []):
+            if match["id"] == match_id:
+                match.update(deepcopy(changes))
+                match["id"] = match_id
+                return True
+        return False
+
+    def delete_match(self, match_id):
+        matches = self.__get_data().setdefault("matches", [])
+        for match in matches:
+            if match["id"] == match_id:
+                matches.remove(match)
+                return True
+        return False
+
+    def save_rankings(self, sport, ranked):
+        """Save a leaderboard and copy its results into the matching players."""
+        data = self.__get_data()
+        data["rankings"][sport] = deepcopy(ranked)
+        for record in ranked:
+            for player in data["players"]:
+                if player["id"] == record["member"]:
+                    player["rating"] = record["rating"]
+                    player["wins"] = record["won"]
+                    player["losses"] = record["lost"]
+                    player["draws"] = record["drawn"]
+                    break
+
+    def complete_retail_sale(self, cart, reference):
+        """Check stock and record a complete retail sale as one store operation."""
+        products = self.__get_data()["products"]
+        selected = []
+        requested = {}
+        for product_id, quantity in cart:
+            product = next((item for item in products if item["id"] == product_id), None)
+            if product is None:
+                raise ValueError("A product in the cart is no longer available.")
+            already_requested = requested.get(product_id, 0)
+            if quantity < 1 or quantity + already_requested > product["stock"]:
+                raise ValueError("Not enough " + product["name"] + " in stock.")
+            requested[product_id] = already_requested + quantity
+            selected.append((product, quantity))
+
+        total = 0.0
+        lines = []
+        for product, quantity in selected:
+            amount = product["price"] * quantity
+            total += amount
+            lines.append((product["name"], quantity, amount))
+        for product, quantity in selected:
+            product["stock"] -= quantity
+        self.add_payment("Retail", total, reference)
+        return total, lines
+
     def find_booking(self, court_id, day, hour):
-        for b in self.data["bookings"]:
-            if b["court"] == court_id and b["date"] == day and b["start"] <= hour < b["start"] + b["hours"]:
-                return b
+        for booking in self.__get_data()["bookings"]:
+            if (booking["court"] == court_id and booking["date"] == day
+                    and booking["start"] <= hour < booking["start"] + booking["hours"]):
+                return deepcopy(booking)
+        return None
+
+    def get_booking(self, booking_id):
+        for booking in self.__get_data()["bookings"]:
+            if booking["id"] == booking_id:
+                return deepcopy(booking)
         return None
 
     def create_booking(self, court_id, day, start, hrs, member_id, price):
         booking_id = self.new_id()
-        self.data["bookings"].append({
+        booking = {
             "id": booking_id, "court": court_id, "date": day,
-            "start": start, "hours": hrs, "member": member_id, "paid": price
-        })
+            "start": start, "hours": hrs, "member": member_id, "paid": price,
+        }
+        self.__get_data()["bookings"].append(booking)
         self.add_payment("Court Rental", price, f"Booking #{booking_id}")
+        return booking_id
 
     def cancel_booking(self, booking_id):
-        for b in self.data["bookings"]:
-            if b["id"] == booking_id:
-                self.data["bookings"].remove(b)
-                self.add_payment("Court Rental", -b["paid"], f"Refund #{booking_id}")
-                return
+        bookings = self.__get_data()["bookings"]
+        for booking in bookings:
+            if booking["id"] == booking_id:
+                bookings.remove(booking)
+                self.add_payment("Court Rental", -booking["paid"], f"Refund #{booking_id}")
+                return True
+        return False
 
 
 # ---------------------------------------------------------------- 3. Main App Controller

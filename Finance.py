@@ -80,12 +80,11 @@ class FinanceTab(Tab):
         # Encapsulation: the cart is private and is only changed through methods.
         self.__cart = []  # each item is a (product id, quantity) tuple
 
-        self.product = None
-        self.product_price = 0.0
+        self.__product_price = 0.0
         self.qty_var = tk.StringVar(value="1")
         self.report_date = tk.StringVar(value=store.today)
-        self.products = []
-        self.category_labels = {}
+        self.__products = []
+        self.__category_labels = {}
 
         self.ensure_data_keys()
         self.build_ui()
@@ -93,19 +92,13 @@ class FinanceTab(Tab):
     @property
     def cart(self):
         """Read-only copy of the cart, so outside code cannot edit it directly."""
-        return list(self.__cart)
+        return tuple(self.__cart)
 
     # ------------------------------------------------------------------ setup
 
     def ensure_data_keys(self):
         """Add the keys this module needs if another module has not made them yet."""
-        data = self.store.data
-        # All demo data now lives in make_demo_data() / sports_centre_data.json.
-        # These two keys only need to exist for older JSON files.
-        if "products" not in data:
-            data["products"] = []
-        if "payments" not in data:
-            data["payments"] = []
+        self.store.ensure_finance_data()
 
     def build_ui(self):
         ttk.Label(self.frame, text="Billing, Payments & Finance", font=FONT_TITLE).pack(
@@ -251,7 +244,7 @@ class FinanceTab(Tab):
             )
             label.grid(row=row, column=1, sticky="w", padx=6)
             # A dictionary lets us update a label just by knowing its category.
-            self.category_labels[category] = label
+            self.__category_labels[category] = label
 
         self.booking_label = ttk.Label(
             box, text="Court rental from bookings: " + money(0), style="Muted.TLabel"
@@ -319,7 +312,7 @@ class FinanceTab(Tab):
     def product_choices(self):
         """Turn product dictionaries into readable dropdown strings."""
         choices = []
-        for product in self.products:
+        for product in self.__products:
             choices.append(
                 f"{product['id']} - {product['name']} "
                 f"({money(product['price'])}, {product['stock']} left)"
@@ -331,16 +324,15 @@ class FinanceTab(Tab):
         product_id = parse_choice(self.product_dropbox.get())
         if product_id is None:
             return None
-        return find_product(self.products, product_id)
+        return find_product(self.__products, product_id)
 
     def on_dropbox_select(self, event=None):
         """Show the unit price of the product the user picked."""
         product = self.find_selected_product()
         if product is None:
             return
-        self.product = product
-        self.product_price = product["price"]
-        self.price_label.config(text="Price: " + money(self.product_price))
+        self.__product_price = product["price"]
+        self.price_label.config(text="Price: " + money(self.__product_price))
 
     def on_add_product(self):
         """Validate the quantity and stock, then add one line to the cart."""
@@ -404,24 +396,15 @@ class FinanceTab(Tab):
             customer_id if customer_id is not None else 0
         )
 
-        cart_products = []
-        for product_id, quantity in self.__cart:
-            product = find_product(self.products, product_id)
-            if product is None:
-                return self.show_warning("A product in the cart is no longer available.")
-            if quantity > product["stock"]:
-                return self.show_warning("Not enough " + product["name"] + " in stock.")
-            cart_products.append((product, quantity))
-
-        total = 0.0
-        lines = []
-        for product, quantity in cart_products:
-            amount = product["price"] * quantity
-            total += amount
-            lines.append(f"{product['name']} x {quantity}   {money(amount)}")
-        for product, quantity in cart_products:
-            product["stock"] -= quantity
-        self.store.add_payment("Retail", total, f"POS sale - {customer_name} ({note})")
+        reference = f"POS sale - {customer_name} ({note})"
+        try:
+            total, sold_items = self.store.complete_retail_sale(self.__cart, reference)
+        except ValueError as error:
+            return self.show_warning(str(error))
+        lines = [
+            f"{name} x {quantity}   {money(amount)}"
+            for name, quantity, amount in sold_items
+        ]
         self.__cart.clear()
 
         receipt = [
@@ -434,11 +417,11 @@ class FinanceTab(Tab):
         receipt.extend(lines)
         receipt.extend(["-" * 32, "TOTAL: " + money(total), "Thank you!"])
         self.show_info("Receipt", "\n".join(receipt))
-        self.on_refresh()  # saves the data and refreshes every tab
+        self.request_refresh()  # saves the data and refreshes every tab
 
     def refresh_cart(self):
         """Rebuild the product dropdown, cart table and running total."""
-        self.products = self.store.data["products"]
+        self.__products = self.store.data["products"]
         choices = self.product_choices()
         if not choices:
             choices = ["No products available"]
@@ -449,7 +432,7 @@ class FinanceTab(Tab):
 
         total = 0.0
         for index, item in enumerate(self.__cart):
-            product = find_product(self.products, item[0])
+            product = find_product(self.__products, item[0])
             if product is None:
                 continue
             amount = product["price"] * item[1]
@@ -518,7 +501,7 @@ class FinanceTab(Tab):
 
         if not is_valid_date(day):
             for category in CATEGORIES:
-                self.category_labels[category].config(text=money(0))
+                self.__category_labels[category].config(text=money(0))
             self.booking_label.config(text="Court rental from bookings: " + money(0))
             self.grand_label.config(text="")
             return
@@ -529,7 +512,7 @@ class FinanceTab(Tab):
             self.payment_table.insert("", "end", values=values, tags=(tag,))
 
         for category in CATEGORIES:
-            self.category_labels[category].config(text=money(totals[category]))
+            self.__category_labels[category].config(text=money(totals[category]))
         self.booking_label.config(
             text="Court rental from bookings: " + money(self.get_total_booking(day))
         )
