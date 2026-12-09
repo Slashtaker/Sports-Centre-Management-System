@@ -18,6 +18,7 @@ from Utils import (
     SKY_BLUE,
     SKY_HOVER,
     SKY_PRIMARY,
+    SPORTS,
     TEXT_MAIN,
     TEXT_MUTED,
 )
@@ -50,15 +51,15 @@ class SportsCentreStore:
             "payments": [
                 {"date": self.today, "category": "Court Rental", "amount": 36.0, "reference": "Booking #1"},
                 {"date": self.today, "category": "Court Rental", "amount": 80.0, "reference": "Booking #2"},
-            ]
-        }
-
-    def finance_product_demo_data(self) -> dict[str, Any]:
-        return {
+            ],
             "products": [
                 {"id": 1, "name": "Mineral Water", "price": 2.0, "stock": 50},
                 {"id": 2, "name": "Isotonic Drink", "price": 4.0, "stock": 40},
-            ]
+            ],
+            "players": [],
+            "matches": [],
+            "rankings": {sport: [] for sport in SPORTS},
+            "base_rankings": {sport: [] for sport in SPORTS},
         }
 
     @property
@@ -83,7 +84,7 @@ class SportsCentreStore:
                 with open(filepath, "r") as file:
                     return json.load(file)
             except (OSError, ValueError):
-                return self.finance_product_demo_data()
+                return self.make_demo_data()
         else:
             try:
                 with open(self.filepath, "r") as file:

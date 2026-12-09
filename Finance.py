@@ -99,8 +99,10 @@ class FinanceTab(Tab):
     def ensure_data_keys(self):
         """Add the keys this module needs if another module has not made them yet."""
         data = self.store.data
-        if "products" not in data or not data["products"]:
-            data["products"] = self.store.finance_product_demo_data()["products"]
+        # All demo data now lives in make_demo_data() / sports_centre_data.json.
+        # These two keys only need to exist for older JSON files.
+        if "products" not in data:
+            data["products"] = []
         if "payments" not in data:
             data["payments"] = []
 
