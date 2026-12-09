@@ -185,7 +185,7 @@ class ProgramFormat:
         # 否则 main.py 和模块文件会互相等对方，造成循环导入报错。
         from court_booking import BookingTab
 
-        from coaching import CoachingTab
+        # from coaching import CoachingTab
         from Finance import FinanceTab
         # from membership import MembershipTab
         # from ranking import RankingTab
@@ -193,7 +193,7 @@ class ProgramFormat:
         # 列表的顺序 = 左边标签的顺序。每做好一个模块，就加一行。
         self.tabs = [
             BookingTab(self.notebook, self.store, self.refresh_all),
-            CoachingTab(self.notebook, self.store, self.refresh_all),
+            # CoachingTab(self.notebook, self.store, self.refresh_all),
             FinanceTab(self.notebook, self.store, self.refresh_all),
         ]
         self.refresh_all()

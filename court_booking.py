@@ -50,6 +50,15 @@ def get_court_name(court_id):
     return ""
 
 
+class BookingDateEntry(DateEntry):
+    def _on_focus_out_cal(self, event):
+        focused_widget = self.focus_get()
+        if focused_widget is not None and focused_widget.winfo_toplevel() == self._top_cal:
+            self._calendar.focus_force()
+            return
+        super()._on_focus_out_cal(event)
+
+
 # BookingTab UI
 class BookingTab:
     def __init__(self, notebook, store, on_refresh):
@@ -70,7 +79,7 @@ class BookingTab:
         top = ttk.Frame(self.frame)
         top.pack(fill="x", pady=(0, 6))
         ttk.Label(top, text="Date:", font=FONT_BOLD).pack(side="left")
-        self.date_entry = DateEntry(top,
+        self.date_entry = BookingDateEntry(top,
             textvariable=self.book_date,
             width=13,
             date_pattern="yyyy-mm-dd",
