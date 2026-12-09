@@ -133,6 +133,27 @@ class SportsCentreStore:
             choices.append(f"{m['id']} - {m['name']}")
         return choices
 
+    def find_player(self, player_id):
+        """Find a player created by the membership module, or None."""
+        for player in self.data.get("players", []):
+            if player["id"] == player_id:
+                return player
+        return None
+
+    def player_name(self, player_id):
+        """Rankings use player names; fall back to member names for older data."""
+        player = self.find_player(player_id)
+        if player is not None:
+            return player["name"]
+        return self.member_name(player_id)
+
+    def player_choices(self):
+        """Dropdown text for ranking forms: 'id - name (sport)'."""
+        choices = []
+        for player in self.data.get("players", []):
+            choices.append(f"{player['id']} - {player['name']} ({player['sport']})")
+        return choices
+
     def find_booking(self, court_id, day, hour):
         for b in self.data["bookings"]:
             if b["court"] == court_id and b["date"] == day and b["start"] <= hour < b["start"] + b["hours"]:
@@ -232,9 +253,11 @@ class ProgramFormat:
                   expand=[("selected", [0, 0, 0, 0])])
 
     def refresh_all(self):
-        self.store.save()
+        # Refresh first: the ranking tab recalculates ratings while refreshing.
+        # Save afterwards so those changes are written to disk too.
         for tab in self.tabs:
             tab.refresh()
+        self.store.save()
 
 
 if __name__ == "__main__":

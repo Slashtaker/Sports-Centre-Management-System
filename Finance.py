@@ -4,7 +4,7 @@
 
 import tkinter as tk
 from datetime import date
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from tkcalendar import DateEntry
 
@@ -20,7 +20,6 @@ from Utils import (
     make_table,
     money,
     set_choices,
-    warn,
 )
 
 # A tuple is used because these four categories never change while the app runs.
@@ -70,12 +69,12 @@ def find_product(products, product_id):
 class FinanceTab(Tab):
     """Billing tab built on the shared Tab base class.
 
-    Inheritance: Tab supplies the frame, store and refresh callback, so this
-    class only adds the billing-specific widgets and behaviour.
+    Inherits the frame/store/callback, the tab title helper and the shared
+    table and pop-up helpers; overrides refresh() for billing data.
     """
 
     def __init__(self, notebook, store, on_refresh):
-        super().__init__(notebook, store, on_refresh)
+        super().__init__(notebook, store, on_refresh, title="  Billing & Finance")
 
         # Encapsulation: the cart is private and is only changed through methods.
         self.__cart = []  # each item is a (product id, quantity) tuple
@@ -87,7 +86,6 @@ class FinanceTab(Tab):
         self.products = []
         self.category_labels = {}
 
-        notebook.add(self.frame, text="  Billing & Finance")
         self.ensure_data_keys()
         self.build_ui()
 
@@ -345,23 +343,23 @@ class FinanceTab(Tab):
         """Validate the quantity and stock, then add one line to the cart."""
         product = self.find_selected_product()
         if product is None:
-            return warn("Choose a product from the list first.")
+            return self.show_warning("Choose a product from the list first.")
 
         try:
             quantity = int(self.qty_var.get())
         except ValueError:
-            return warn("Quantity must be a whole number.")
+            return self.show_warning("Quantity must be a whole number.")
         if quantity < 1:
-            return warn("Quantity must be at least 1.")
+            return self.show_warning("Quantity must be at least 1.")
 
         # A set collects the ids already in the cart for a quick duplicate check.
         cart_ids = set()
         for item in self.__cart:
             cart_ids.add(item[0])
         if product["id"] in cart_ids:
-            return warn("That product is already in the cart. Remove it first.")
+            return self.show_warning("That product is already in the cart. Remove it first.")
         if quantity > product["stock"]:
-            return warn("Not enough " + product["name"] + " in stock.")
+            return self.show_warning("Not enough " + product["name"] + " in stock.")
 
         self.__cart.append((product["id"], quantity))
         self.refresh_cart()
@@ -370,7 +368,7 @@ class FinanceTab(Tab):
         """Remove the highlighted cart line completely."""
         selected = self.cart_table.selection()
         if not selected:
-            return warn("Select an item in the cart first.")
+            return self.show_warning("Select an item in the cart first.")
 
         product_id = parse_choice(selected[0])
         index = 0
@@ -384,7 +382,7 @@ class FinanceTab(Tab):
     def checkout(self):
         """Charge the cart, update stock, show a receipt and save a Retail payment."""
         if not self.cart:
-            return warn("Add at least one product first.")
+            return self.show_warning("Add at least one product first.")
 
         # A match statement keeps the payment-method choices readable.
         method = self.method_box.get()
@@ -396,7 +394,7 @@ class FinanceTab(Tab):
             case "E-wallet":
                 note = "e-wallet"
             case _:
-                return warn("Choose Cash, Card or E-wallet.")
+                return self.show_warning("Choose Cash, Card or E-wallet.")
 
         customer_id = parse_choice(self.customer_box.get())
         customer_name = self.store.member_name(
@@ -415,7 +413,7 @@ class FinanceTab(Tab):
             lines.append(f"{product['name']} x {quantity}   {money(amount)}")
 
         if not lines:
-            return warn("The products in the cart are no longer available.")
+            return self.show_warning("The products in the cart are no longer available.")
         self.store.add_payment("Retail", total, f"POS sale - {customer_name} ({note})")
         self.__cart.clear()
 
@@ -428,7 +426,7 @@ class FinanceTab(Tab):
         ]
         receipt.extend(lines)
         receipt.extend(["-" * 32, "TOTAL: " + money(total), "Thank you!"])
-        messagebox.showinfo("Receipt", "\n".join(receipt))
+        self.show_info("Receipt", "\n".join(receipt))
         self.on_refresh()  # saves the data and refreshes every tab
 
     def refresh_cart(self):
@@ -440,8 +438,7 @@ class FinanceTab(Tab):
         set_choices(self.product_dropbox, choices)
         self.on_dropbox_select()
 
-        for row in self.cart_table.get_children():
-            self.cart_table.delete(row)
+        self.clear_table(self.cart_table)
 
         total = 0.0
         for index, item in enumerate(self.__cart):
@@ -488,7 +485,11 @@ class FinanceTab(Tab):
             if payment["date"] != day:
                 continue
             category = payment["category"]
-            key = category if category in KNOWN_CATEGORIES else "Other"
+            # Older records used "Membership Fee"; treat it as "Membership".
+            aliases = {"Membership Fee": "Membership", "Retail Sales": "Retail"}
+            key = aliases.get(category, category)
+            if key not in KNOWN_CATEGORIES:
+                key = "Other"
             totals[key] += payment["amount"]
             rows.append(
                 (payment["date"], category, payment["reference"], payment["amount"])
@@ -498,7 +499,7 @@ class FinanceTab(Tab):
     def on_show_summary(self):
         """Only the button warns about a bad date; background refreshes stay quiet."""
         if not is_valid_date(self.report_date.get().strip()):
-            return warn("Enter the date as YYYY-MM-DD.")
+            return self.show_warning("Enter the date as YYYY-MM-DD.")
         self.refresh_summary()
 
 
@@ -506,8 +507,7 @@ class FinanceTab(Tab):
         """Fill in the four category totals, the grand total and the payment table."""
         day = self.report_date.get().strip()
 
-        for row in self.payment_table.get_children():
-            self.payment_table.delete(row)
+        self.clear_table(self.payment_table)
 
         if not is_valid_date(day):
             for category in CATEGORIES:
@@ -551,28 +551,28 @@ class FinanceTab(Tab):
         """Write the selected day's report to a text file."""
         day = self.report_date.get().strip()
         if not is_valid_date(day):
-            return warn("Enter a valid date before exporting the report.")
+            return self.show_warning("Enter a valid date before exporting the report.")
 
         filename = self.report_filename(day)
         try:
             with open(filename, "w", encoding="utf-8") as file:
                 file.write(self.build_report_text(day))
         except OSError as error:
-            return warn("Could not write the report file:\n" + str(error))
-        messagebox.showinfo("Report saved", "Daily report saved to:\n" + filename)
+            return self.show_warning("Could not write the report file:\n" + str(error))
+        self.show_info("Report saved", "Daily report saved to:\n" + filename)
 
     def load_report(self):
         """Read a previously exported report back into the preview box."""
         day = self.report_date.get().strip()
         if not is_valid_date(day):
-            return warn("Enter a valid date before loading the report.")
+            return self.show_warning("Enter a valid date before loading the report.")
 
         filename = self.report_filename(day)
         try:
             with open(filename, "r", encoding="utf-8") as file:
                 text = file.read()
         except OSError as error:
-            return warn("Could not read the report file:\n" + str(error))
+            return self.show_warning("Could not read the report file:\n" + str(error))
 
         self.report_preview.delete("1.0", tk.END)
         self.report_preview.insert(tk.END, text)
@@ -580,6 +580,6 @@ class FinanceTab(Tab):
     # ------------------------------------------------------------------ refresh hook
 
     def refresh(self):
-        """Called by the main app after any data change (booking, sale, etc.)."""
+        """Override Tab.refresh(): called after any data change."""
         self.refresh_cart()
         self.refresh_summary()

@@ -16,8 +16,8 @@ from Utils import (
     FONT_BODY,
     FONT_BOLD,
     FONT_TITLE,
+    Tab,
     money,
-    warn,
     make_table,
 )
 
@@ -240,11 +240,13 @@ def build_coach_summary(sessions):
 #  Section 4 : GUI Class
 # =======================
 
-class CoachingTab:
-    """One tab of the main program : Coaching & Class Management."""
+class CoachingTab(Tab):
+    """One tab of the main program : Coaching & Class Management.
+
+    Inherits the shared tab frame and helpers from Tab; overrides refresh().
+    """
     def __init__(self, notebook, store, refresh_all):
-        self.store = store                  # Shared data : payments are saved here
-        self.refresh_all = refresh_all      # Asks main.py to save and refresh every tab
+        super().__init__(notebook, store, refresh_all, title="  Coaching & Classes")
         self.sessions = load_sessions()     # list of Session objects
         self.selected_id = ""               # ID of the row that the user clicked
 
@@ -258,8 +260,6 @@ class CoachingTab:
         style.configure("Card.TFrame", background = CARD_WHITE)
         style.configure("Card.TRadiobutton", background = CARD_WHITE, font = FONT_BODY)
 
-        self.frame = ttk.Frame(notebook, padding = 18)
-        notebook.add(self.frame, text = "Coaching & Classes")
         self.create_widgets()
         self.refresh()
 
@@ -339,7 +339,7 @@ class CoachingTab:
 
         self.toggle_participants()          # Starts locked because Private is chosen first
 
-    # ---------- refresh() is called by main.py after any tab saves ----------
+    # ---------- Override Tab.refresh(): called by main.py after any tab saves ----------
     def refresh(self):
         self.show_records(self.sessions)
         self.update_summary()
@@ -355,8 +355,7 @@ class CoachingTab:
     # ---------- Showing data ----------
     def show_records(self, session_list):
         """Clear the table, then add one row for every session in the list."""
-        for row in self.table.get_children():
-            self.table.delete(row)
+        self.clear_table(self.table)
 
         row_number = 0
         for session in session_list:
@@ -470,16 +469,16 @@ class CoachingTab:
             if save_sessions(self.sessions):
                 # The fee goes to the shared payments list, so the finance tab can see it
                 self.store.add_payment("Coaching", session.get_total_fee(), "Session " + new_id)
-                self.refresh_all()
+                self.on_refresh()
                 self.clear_form()
                 self.status_label.config(text = f"Session {new_id} added. Fee : {money(session.get_total_fee())}")
         except ValueError as error:
-            warn(str(error))
+            self.show_warning(str(error))
 
     # ---------- Update ----------
     def update_session(self):
         if self.selected_id == "":
-            warn("Click a row in the table first.")
+            self.show_warning("Click a row in the table first.")
             return
         try:
             session_type, coach, sport, date, hours, participants = self.get_form_data()
@@ -495,30 +494,30 @@ class CoachingTab:
                 difference = new_session.get_total_fee() - old_fee      # Only the extra fee is added
                 if difference != 0:
                     self.store.add_payment("Coaching", difference, "Adjustment " + self.selected_id)
-                self.refresh_all()
+                self.on_refresh()
                 self.status_label.config(text = f"Session {self.selected_id} updated.")
                 self.clear_form()
         except ValueError as error:
-            warn(str(error))
+            self.show_warning(str(error))
 
     # ---------- Delete ----------
     def delete_session(self):
         if self.selected_id == "":
-            warn("Click a row in the table first.")
+            self.show_warning("Click a row in the table first.")
             return
-        if messagebox.askyesno("Confirm", f"Delete session {self.selected_id}?"):     # Ask before deleting
+        if self.ask_yes_no("Confirm", f"Delete session {self.selected_id}?"):     # Ask before deleting
             session = find_session(self.sessions, self.selected_id)
             self.sessions.remove(session)
             if save_sessions(self.sessions):
                 self.store.add_payment("Coaching", -session.get_total_fee(), "Refund " + self.selected_id)
-                self.refresh_all()
+                self.on_refresh()
                 self.status_label.config(text = f"Session {self.selected_id} deleted.")
                 self.clear_form()
 
     # ---------- Search ----------
     def search_session(self):
         if self.search_entry.get().strip() == "":
-            warn("Please type a keyword.")
+            self.show_warning("Please type a keyword.")
             return
         results = search_sessions(self.sessions, self.search_var.get(), self.search_entry.get())
         self.show_records(results)
@@ -529,7 +528,7 @@ class CoachingTab:
         """Open a new window showing hours worked and commission for each coach."""
         summary = build_coach_summary(self.sessions)
         if len(summary) == 0:
-            messagebox.showinfo("Report", "There are no records yet.")
+            self.show_info("Report", "There are no records yet.")
             return
 
         report = tk.Toplevel(self.frame)

@@ -81,5 +81,21 @@
    "price": 4.0,
    "stock": 40
   }
- ]
+ ],
+ "players": [],
+ "matches": [],
+ "rankings": {
+  "Badminton": [],
+  "Tennis": [],
+  "Futsal": [],
+  "Swimming": [],
+  "Table Tennis": []
+ },
+ "base_rankings": {
+  "Badminton": [],
+  "Tennis": [],
+  "Futsal": [],
+  "Swimming": [],
+  "Table Tennis": []
+ }
 }

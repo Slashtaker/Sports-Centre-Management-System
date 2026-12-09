@@ -14,6 +14,11 @@ PLANS = {
     "Family": [150, 0.15, 365],
 }
 
+# Shared by the membership and ranking modules so both use the same sport list.
+# A tuple is used because the list of sports does not change while the app runs.
+SPORTS = ("Badminton", "Tennis", "Futsal", "Swimming", "Table Tennis")
+START_RATING = 1000
+
 # Colors & Fonts
 HEADER_BG = "#0F172A"
 SKY_BLUE = "#7DD3FC"
@@ -76,6 +81,17 @@ def make_table(parent, columns, height, widths):
 
 
 class Tab:
+    """Base class for every module tab.
+
+    Inheritance contract:
+      1. A subclass calls super().__init__(notebook, store, on_refresh, title).
+      2. It adds its own widgets inside self.frame.
+      3. It overrides refresh() so main.py can update every tab after a change.
+
+    The helpers below are inherited by all five modules, which keeps their
+    tab titles, tables and pop-ups consistent.
+    """
+
     def __init__(self, notebook, store, on_refresh, title="") -> None:
         self.notebook = notebook
         self.store = store
@@ -85,22 +101,26 @@ class Tab:
             self.set_title(title)
 
     def set_title(self, title):
-        "Register self.frame as a tab in the left sidebar."
+        """Register self.frame as a tab in the left sidebar."""
         self.notebook.add(self.frame, text=title)
 
     def clear_table(self, table):
-        "Delete every row so the table can be rebuilt from the current data."
+        """Delete every row so the table can be rebuilt from the current data."""
         for row in table.get_children():
             table.delete(row)
 
     def show_info(self, title, message):
-        "Show an information pop-up with the same style in every module."
+        """Show an information pop-up with the same style in every module."""
         messagebox.showinfo(title, message)
 
     def show_warning(self, message):
-        "Show the standard 'check your input' warning pop-up."
+        """Show the standard 'check your input' warning pop-up."""
         warn(message)
 
+    def ask_yes_no(self, title, message):
+        """Ask for confirmation; returns True only when the user presses Yes."""
+        return messagebox.askyesno(title, message)
+
     def refresh(self):
-        "each tab replaces this with its own refresh logic."
+        """Base version: each tab replaces this with its own refresh logic."""
         raise NotImplementedError("A tab must implement its own refresh().")

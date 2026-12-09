@@ -4,19 +4,18 @@
 # TAN GAO SHEN
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 from datetime import date, timedelta
 
-# import shared settings / helpers from main.py
-from main import (
-    PLANS, SKY_PRIMARY,
+# Shared settings and helpers come from Utils.  Importing from main.py here
+# would create a circular import, because main.py imports this module.
+from Utils import (
+    PLANS, SKY_PRIMARY, SPORTS, START_RATING,
     FONT_BOLD, FONT_TITLE,
-    money, warn, parse_id, set_choices, make_table,
+    Tab, money, parse_id, set_choices, make_table,
 )
 
 # preset values
-SPORTS = ["Badminton", "Tennis", "Futsal", "Swimming", "Table Tennis"]
-START_RATING = 1000          # every new player starts with this rating
 YOUTH_MAX_AGE = 17           # Youth plan: 17 and below
 SENIOR_MIN_AGE = 60          # Senior plan: 60 and above
 
@@ -33,16 +32,14 @@ def valid_phone(phone):
 
 
 # MembershipTab ui
-class MembershipTab:
+class MembershipTab(Tab):
+    """Inherits the shared tab frame and helpers from Tab; overrides refresh()."""
+
     def __init__(self, notebook, store, on_refresh):
-        self.store = store
-        self.on_refresh = on_refresh
+        super().__init__(notebook, store, on_refresh, title="  Membership")
 
         # older json files have no "players" list yet, so create an empty one
         self.store.data.setdefault("players", [])
-
-        self.frame = ttk.Frame(notebook, padding=18)
-        notebook.add(self.frame, text="  Membership")
         self.build_ui()
 
     def build_ui(self):
@@ -132,25 +129,25 @@ class MembershipTab:
         plan = self.plan_box.get()
 
         if not name:
-            return warn("Please enter the member's name.")
+            return self.show_warning("Please enter the member's name.")
         if not valid_phone(phone):
-            return warn("Phone number must look like 012-3456789.")
+            return self.show_warning("Phone number must look like 012-3456789.")
         try:
             age = get_age(dob)
         except ValueError:
-            return warn("Date of birth must be in YYYY-MM-DD format, e.g. 2001-03-12.")
+            return self.show_warning("Date of birth must be in YYYY-MM-DD format, e.g. 2001-03-12.")
         if age < 0 or age > 120:
-            return warn("Please enter a real date of birth.")
+            return self.show_warning("Please enter a real date of birth.")
         if plan == "Youth" and age > YOUTH_MAX_AGE:
-            return warn(f"The Youth plan is only for members aged {YOUTH_MAX_AGE} and below.")
+            return self.show_warning(f"The Youth plan is only for members aged {YOUTH_MAX_AGE} and below.")
         if plan == "Senior" and age < SENIOR_MIN_AGE:
-            return warn(f"The Senior plan is only for members aged {SENIOR_MIN_AGE} and above.")
+            return self.show_warning(f"The Senior plan is only for members aged {SENIOR_MIN_AGE} and above.")
         for m in self.store.data["members"]:
             if m["phone"] == phone:
-                return warn(f"This phone number is already registered to {m['name']}.")
+                return self.show_warning(f"This phone number is already registered to {m['name']}.")
 
         fee, discount, days = PLANS[plan]
-        if not messagebox.askyesno("Confirm registration", f"Register {name} on the {plan} plan?\nFee: {money(fee)}"):
+        if not self.ask_yes_no("Confirm registration", f"Register {name} on the {plan} plan?\nFee: {money(fee)}"):
             return
 
         member_id = self.store.new_id()
@@ -160,18 +157,18 @@ class MembershipTab:
             "dob": dob, "plan": plan, "expires": expires,
         })
         if fee > 0:
-            self.store.add_payment("Membership Fee", fee, f"Member #{member_id} ({plan})")
+            self.store.add_payment("Membership", fee, f"Member #{member_id} ({plan})")
 
         for entry in (self.name_entry, self.phone_entry, self.dob_entry):
             entry.delete(0, "end")
 
-        messagebox.showinfo("Registered", f"{name} is now member #{member_id}.\nPaid: {money(fee)}")
+        self.show_info("Registered", f"{name} is now member #{member_id}.\nPaid: {money(fee)}")
         self.on_refresh()
 
     def selected_member(self):
         selected = self.member_table.selection()
         if not selected:
-            warn("Select a member in the table first.")
+            self.show_warning("Select a member in the table first.")
             return None
         member_id = int(selected[0])
         for m in self.store.data["members"]:
@@ -186,7 +183,7 @@ class MembershipTab:
 
         fee, discount, days = PLANS[m["plan"]]
         if days == 0:
-            return warn("Pay-As-You-Go members do not need to renew.")
+            return self.show_warning("Pay-As-You-Go members do not need to renew.")
 
         # still active -> add on top of the old expiry; expired -> start from today
         if m["expires"] >= self.store.today:
@@ -195,11 +192,11 @@ class MembershipTab:
             start = date.today()
         new_expiry = str(start + timedelta(days=days))
 
-        if not messagebox.askyesno("Renew membership", f"Renew {m['name']} ({m['plan']}) until {new_expiry}?\nFee: {money(fee)}"):
+        if not self.ask_yes_no("Renew membership", f"Renew {m['name']} ({m['plan']}) until {new_expiry}?\nFee: {money(fee)}"):
             return
 
         m["expires"] = new_expiry
-        self.store.add_payment("Membership Fee", fee, f"Renew #{m['id']} ({m['plan']})")
+        self.store.add_payment("Membership", fee, f"Renew #{m['id']} ({m['plan']})")
         self.on_refresh()
 
     def delete_member(self):
@@ -209,9 +206,9 @@ class MembershipTab:
 
         for b in self.store.data["bookings"]:
             if b["member"] == m["id"] and b["date"] >= self.store.today:
-                return warn("This member still has upcoming court bookings. Cancel them first.")
+                return self.show_warning("This member still has upcoming court bookings. Cancel them first.")
 
-        if not messagebox.askyesno("Delete member", f"Delete member #{m['id']} {m['name']}?\nMembership fees are not refunded."):
+        if not self.ask_yes_no("Delete member", f"Delete member #{m['id']} {m['name']}?\nMembership fees are not refunded."):
             return
 
         self.store.data["members"].remove(m)
@@ -235,10 +232,10 @@ class MembershipTab:
         member_id = parse_id(self.link_box.get())
 
         if not name:
-            return warn("Please enter the player's name.")
+            return self.show_warning("Please enter the player's name.")
         for p in self.store.data["players"]:
             if p["name"].lower() == name.lower() and p["sport"] == sport:
-                return warn(f"{name} is already a {sport} player.")
+                return self.show_warning(f"{name} is already a {sport} player.")
 
         player_id = self.store.new_id()
         self.store.data["players"].append({
@@ -246,28 +243,28 @@ class MembershipTab:
             "rating": START_RATING, "wins": 0, "losses": 0, "joined": self.store.today,
         })
         self.player_entry.delete(0, "end")
-        messagebox.showinfo("Player added", f"{name} added to {sport} rankings (rating {START_RATING}).")
+        self.show_info("Player added", f"{name} added to {sport} rankings (rating {START_RATING}).")
         self.on_refresh()
 
     def delete_player(self):
         selected = self.player_table.selection()
         if not selected:
-            return warn("Select a player in the table first.")
+            return self.show_warning("Select a player in the table first.")
 
         player_id = int(selected[0])
         for p in self.store.data["players"]:
             if p["id"] == player_id:
-                if messagebox.askyesno("Remove player", f"Remove {p['name']} ({p['sport']}) from the rankings?"):
+                if self.ask_yes_no("Remove player", f"Remove {p['name']} ({p['sport']}) from the rankings?"):
                     self.store.data["players"].remove(p)
                     self.on_refresh()
                 return
 
     # refresh both tables when anything changes
+    # Override Tab.refresh(): rebuild both tables after any data change.
     def refresh(self):
         self.update_plan_info()
 
-        for row in self.member_table.get_children():
-            self.member_table.delete(row)
+        self.clear_table(self.member_table)
         for idx, m in enumerate(self.store.data["members"]):
             if m["expires"] == "-":
                 status = "No expiry"
@@ -286,8 +283,7 @@ class MembershipTab:
         # linked-member dropdown for players (0 = not a member)
         set_choices(self.link_box, ["0 - Not a member"] + self.store.member_choices()[1:])
 
-        for row in self.player_table.get_children():
-            self.player_table.delete(row)
+        self.clear_table(self.player_table)
         for idx, p in enumerate(self.store.data["players"]):
             member = self.store.member_name(p["member"]) if p["member"] != 0 else "-"
             tag = "even" if idx % 2 == 0 else "odd"
