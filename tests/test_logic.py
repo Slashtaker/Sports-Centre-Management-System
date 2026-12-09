@@ -57,6 +57,34 @@ class UserInputLogicTests(unittest.TestCase):
             self.assertIsInstance(store.load(), dict)
             self.assertIn("members", store.load())
 
+    def test_demo_data_has_linked_records_for_each_sport(self):
+        data = SportsCentreStore("unused.json").make_demo_data()
+        players = {player["id"]: player for player in data["players"]}
+        court_ids = {"B1", "B2", "B3", "T1", "T2"}
+
+        self.assertGreaterEqual(len(data["members"]), 10)
+        self.assertGreaterEqual(len(data["products"]), 5)
+        self.assertEqual({player["sport"] for player in data["players"]}, set(SPORTS))
+        self.assertTrue(all(booking["court"] in court_ids for booking in data["bookings"]))
+        record_ids = [record["id"] for key in ("members", "bookings", "players", "matches")
+                      for record in data[key]]
+        self.assertEqual(len(record_ids), len(set(record_ids)))
+        self.assertEqual(data["next_id"], max(record_ids))
+
+        for match in data["matches"]:
+            self.assertEqual(players[match["p1"]]["sport"], match["sport"])
+            self.assertEqual(players[match["p2"]]["sport"], match["sport"])
+
+        payments = {
+            payment["reference"]: payment
+            for payment in data["payments"]
+            if payment["category"] == "Court Rental"
+        }
+        for booking in data["bookings"]:
+            payment = payments[f"Booking #{booking['id']}"]
+            self.assertEqual(payment["amount"], booking["paid"])
+            self.assertEqual(payment["date"], booking["date"])
+
     def test_player_choices_can_be_limited_to_a_sport(self):
         store = cast(Any, object.__new__(SportsCentreStore))
         store._SportsCentreStore__data = {
