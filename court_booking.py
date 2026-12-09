@@ -2,7 +2,10 @@
 # availability per hour, broken down by zone, court number, or sport type.
 # LEE WEI CHERN
 import tkinter as tk
+from datetime import date
 from tkinter import messagebox, ttk
+
+from tkcalendar import DateEntry
 
 # Shared UI helpers and settings
 from Utils import (
@@ -14,7 +17,6 @@ from Utils import (
     TEXT_MAIN,
     make_table,
     money,
-    open_calendar,
     parse_id,
     set_choices,
     warn,
@@ -68,15 +70,18 @@ class BookingTab:
         top = ttk.Frame(self.frame)
         top.pack(fill="x", pady=(0, 6))
         ttk.Label(top, text="Date:", font=FONT_BOLD).pack(side="left")
-        ttk.Entry(top, textvariable=self.book_date, width=13, state="readonly").pack(side="left", padx=6)
-        ttk.Button(
-            top,
-            text="Select Date",
-            style="Primary.TButton",
-            command=lambda: open_calendar(
-                self.frame.winfo_toplevel(), self.book_date, self.store.today, self.refresh
-            ),
-        ).pack(side="left")
+        self.date_entry = DateEntry(top,
+            textvariable=self.book_date,
+            width=13,
+            date_pattern="yyyy-mm-dd",
+            state="readonly",
+            background=SKY_PRIMARY,
+            foreground="white",
+            borderwidth=1,
+        )
+        self.date_entry.set_date(date.fromisoformat(self.store.today))
+        self.date_entry.pack(side="left", padx=6)
+        self.date_entry.bind("<<DateEntrySelected>>", lambda _e: self.refresh())
 
         ttk.Label(top, text="   Sport:", font=FONT_BOLD).pack(side="left")
         filter_box = ttk.Combobox(

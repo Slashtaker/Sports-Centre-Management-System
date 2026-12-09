@@ -8,8 +8,18 @@ from tkinter import ttk, messagebox
 from datetime import datetime
 import os
 
-# Colours, fonts and helper functions are shared with main.py
-from main import BG_MAIN, CARD_WHITE, TEXT_MUTED, FONT_BODY, FONT_BOLD, FONT_TITLE, money, warn, make_table
+# Shared colours, fonts, and UI helpers
+from Utils import (
+    BG_MAIN,
+    CARD_WHITE,
+    TEXT_MUTED,
+    FONT_BODY,
+    FONT_BOLD,
+    FONT_TITLE,
+    money,
+    warn,
+    make_table,
+)
 
 # ============================================================
 #  Section 1 : Constants ( values used by the whole module )
