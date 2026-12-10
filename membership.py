@@ -1,291 +1,323 @@
-# Membership Registration Module: enables public to register for various
-# membership types (e.g., Annual, Monthly, Pay-As-You-Go, VIP, Youth, Senior,
-# Family).
-# TAN GAO SHEN
-
+"""
+Module 2: Membership Registration Module
+Description:
+    Manages public member registration across Annual, Monthly, Pay-As-You-Go,
+    VIP, Youth, Senior, and Family plans with full CRUD lifecycle (Register,
+    Search/View, Renew/Update, Remove), KPI tracking, and CSV roster export.
+"""
+import csv
 import tkinter as tk
-from tkinter import ttk
 from datetime import date, timedelta
+from tkinter import filedialog, messagebox, ttk
 
-# Shared settings and helpers come from Utils.  Importing from main.py here
-# would create a circular import, because main.py imports this module.
 from Utils import (
-    PLANS, SKY_PRIMARY, SPORTS, START_RATING,
-    FONT_BOLD, FONT_TITLE,
-    Tab, money, parse_id, set_choices, make_table,
+    BORDER_GREY,
+    CARD_WHITE,
+    FONT_BOLD,
+    FONT_KPI,
+    FONT_TITLE,
+    HEADER_BG,
+    PLANS,
+    SKY_PRIMARY,
+    TEXT_MUTED,
+    Tab,
+    make_table,
+    money,
 )
 
-# preset values
-YOUTH_MAX_AGE = 17           # Youth plan: 17 and below
-SENIOR_MIN_AGE = 60          # Senior plan: 60 and above
+PREMIUM_PLANS = {"VIP", "Annual"}
 
 
-def get_age(dob):
-    born = date.fromisoformat(dob)
-    today = date.today()
-    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+def compute_expiry(plan_name, start_day_iso):
+    """Calculate membership expiry ISO date based on selected plan duration."""
+    days = PLANS.get(plan_name, [0, 0, 0])[2]
+    match days:
+        case 0:
+            return "-"
+        case _:
+            base = date.fromisoformat(start_day_iso)
+            return str(base + timedelta(days=days))
 
 
-def valid_phone(phone):
-    digits = phone.replace("-", "")
-    return digits.isdigit() and digits.startswith("01") and 10 <= len(digits) <= 11
-
-
-# MembershipTab ui
 class MembershipTab(Tab):
-    """Inherits the shared tab frame and helpers from Tab; overrides refresh()."""
+    """Membership Registration & Plan Lifecycle Management tab."""
 
     def __init__(self, notebook, store, on_refresh):
-        super().__init__(notebook, store, on_refresh, title="  Membership")
+        self.__editing_member_id = None
+        self.name_var = tk.StringVar()
+        self.phone_var = tk.StringVar()
+        self.dob_var = tk.StringVar(value="2000-01-01")
+        self.plan_var = tk.StringVar(value="Monthly")
+        self.search_var = tk.StringVar()
+        self.plan_filter_var = tk.StringVar(value="All Plans")
 
-        # older json files have no "players" list yet, so create an empty one
-        self.store.data.setdefault("players", [])
+        super().__init__(notebook, store, on_refresh, title="  Membership")
         self.build_ui()
 
-    def build_ui(self):
-        ttk.Label(self.frame, text="Membership & Players", font=FONT_TITLE).pack(anchor="w", pady=(0, 10))
+    @property
+    def editing_member_id(self):
+        """Return currently edited member ID, or None in registration mode."""
+        return self.__editing_member_id
 
-        # ---------------- register new member form
-        form = ttk.LabelFrame(self.frame, text="Register New Member", padding=12)
+    @editing_member_id.setter
+    def editing_member_id(self, value):
+        self.__editing_member_id = value
+        if hasattr(self, "save_btn"):
+            self.save_btn.config(text="Register Member" if value is None else f"Update #{value}")
+
+    def build_ui(self):
+        """Construct the Membership Registration UI."""
+        header = ttk.Frame(self.frame)
+        header.pack(fill="x", pady=(0, 8))
+        ttk.Label(header, text="Membership Registration & Management", font=FONT_TITLE).pack(side="left")
+        ttk.Label(
+            header,
+            text="Plans: Annual (20%) • Monthly (10%) • VIP (25%) • Youth/Senior/Family (15%) • Pay-As-You-Go (0%)",
+            style="Muted.TLabel",
+        ).pack(side="right", pady=(6, 0))
+
+        kpi_row = ttk.Frame(self.frame)
+        kpi_row.pack(fill="x", pady=(0, 10))
+        for i in range(3):
+            kpi_row.columnconfigure(i, weight=1, uniform="mkpi")
+
+        self.kpi_total = self._kpi_card(kpi_row, 0, "TOTAL MEMBERS", "0", SKY_PRIMARY, (0, 6))
+        self.kpi_active = self._kpi_card(kpi_row, 1, "ACTIVE PLANS", "0", "#10B981", (6, 6))
+        self.kpi_vip = self._kpi_card(kpi_row, 2, "VIP / ANNUAL MEMBERS", "0", "#6366F1", (6, 0))
+
+        form = ttk.LabelFrame(self.frame, text="Member Registration / Update", padding=12)
         form.pack(fill="x", pady=4)
 
-        self.name_entry = self.add_entry(form, "Full Name", 0, 24)
-        self.phone_entry = self.add_entry(form, "Phone (e.g. 012-3456789)", 1, 18)
-        self.dob_entry = self.add_entry(form, "Date of Birth (YYYY-MM-DD)", 2, 18)
+        ttk.Label(form, text="Full Name", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", padx=6)
+        ttk.Entry(form, textvariable=self.name_var, width=22).grid(row=1, column=0, padx=6, pady=(3, 0))
 
-        ttk.Label(form, text="Plan", style="Card.TLabel").grid(row=0, column=3, sticky="w", padx=6)
-        self.plan_box = ttk.Combobox(form, values=list(PLANS), state="readonly", width=15)
-        self.plan_box.grid(row=1, column=3, padx=6, pady=(2, 0))
-        self.plan_box.current(1)
-        self.plan_box.bind("<<ComboboxSelected>>", self.update_plan_info)
+        ttk.Label(form, text="Phone Number", style="CardBold.TLabel").grid(row=0, column=1, sticky="w", padx=6)
+        ttk.Entry(form, textvariable=self.phone_var, width=16).grid(row=1, column=1, padx=6, pady=(3, 0))
 
-        ttk.Button(form, text="Register", style="Primary.TButton", command=self.register).grid(row=1, column=4, padx=10)
+        ttk.Label(form, text="DOB (YYYY-MM-DD)", style="CardBold.TLabel").grid(row=0, column=2, sticky="w", padx=6)
+        ttk.Entry(form, textvariable=self.dob_var, width=14).grid(row=1, column=2, padx=6, pady=(3, 0))
 
-        self.plan_label = ttk.Label(form, text="", style="Card.TLabel", font=FONT_BOLD, foreground=SKY_PRIMARY)
-        self.plan_label.grid(row=2, column=0, columnspan=5, sticky="w", padx=6, pady=(8, 0))
+        ttk.Label(form, text="Membership Plan", style="CardBold.TLabel").grid(row=0, column=3, sticky="w", padx=6)
+        plan_box = ttk.Combobox(form, textvariable=self.plan_var, values=list(PLANS.keys()), state="readonly", width=16)
+        plan_box.grid(row=1, column=3, padx=6, pady=(3, 0))
+        plan_box.bind("<<ComboboxSelected>>", lambda _e: self._update_fee_preview())
 
-        # ---------------- member list + renew / delete
-        member_header = ttk.Frame(self.frame)
-        member_header.pack(fill="x", pady=(12, 4))
-        ttk.Label(member_header, text="Members", font=FONT_BOLD).pack(side="left")
-        ttk.Button(member_header, text="Delete Selected", style="Danger.TButton", command=self.delete_member).pack(side="right")
-        ttk.Button(member_header, text="Renew Selected", style="Primary.TButton", command=self.renew_member).pack(side="right", padx=6)
+        self.fee_lbl = ttk.Label(form, text="Fee: RM 60.00", style="Card.TLabel", font=("Segoe UI", 11, "bold"), foreground=SKY_PRIMARY)
+        self.fee_lbl.grid(row=1, column=4, padx=14)
+
+        self.save_btn = ttk.Button(form, text="Register Member", style="Primary.TButton", command=self.save_member)
+        self.save_btn.grid(row=1, column=5, padx=4)
+
+        self.reset_btn = ttk.Button(form, text="Reset", style="Ghost.TButton", command=self.reset_form)
+        self.reset_btn.grid(row=1, column=6, padx=4)
+
+        bar = ttk.Frame(self.frame)
+        bar.pack(fill="x", pady=(12, 6))
+        self.table_title = ttk.Label(bar, text="Registered Members", font=FONT_BOLD)
+        self.table_title.pack(side="left")
+
+        ttk.Label(bar, text="Search:", font=FONT_BOLD).pack(side="left", padx=(16, 4))
+        ttk.Entry(bar, textvariable=self.search_var, width=18).pack(side="left")
+        self.search_var.trace_add("write", lambda *_a: self.refresh_table())
+
+        ttk.Label(bar, text="Plan:", font=FONT_BOLD).pack(side="left", padx=(10, 4))
+        pfilter = ttk.Combobox(bar, textvariable=self.plan_filter_var, values=["All Plans"] + list(PLANS.keys()), state="readonly", width=15)
+        pfilter.pack(side="left")
+        pfilter.bind("<<ComboboxSelected>>", lambda _e: self.refresh_table())
+
+        ttk.Button(bar, text="Delete Member", style="Danger.TButton", command=self.delete_member).pack(side="right")
+        ttk.Button(bar, text="Renew Plan", style="Secondary.TButton", command=self.renew_selected).pack(side="right", padx=(0, 6))
+        ttk.Button(bar, text="Edit Selected", style="Secondary.TButton", command=self.load_selected).pack(side="right", padx=(0, 6))
+        ttk.Button(bar, text="Export CSV", style="Ghost.TButton", command=self.export_members_csv).pack(side="right", padx=(0, 6))
+
         self.member_table = make_table(
-            self.frame, ("ID", "Name", "Phone", "Age", "Plan", "Expires", "Status"), 6,
-            [60, 210, 130, 60, 130, 120, 100],
+            self.frame,
+            ("ID", "Name", "Phone", "DOB", "Plan", "Discount", "Expires", "Status"),
+            10,
+            [60, 190, 130, 110, 130, 90, 110, 95],
         )
+        self.member_table.bind("<Double-1>", lambda _e: self.load_selected())
 
-        # ---------------- add player form (players are used by the Ranking module)
-        pform = ttk.LabelFrame(self.frame, text="Add Player (shown in Ranking)", padding=12)
-        pform.pack(fill="x", pady=(14, 4))
+    def _kpi_card(self, parent, col, title, val, accent, padx):
+        outer = tk.Frame(parent, bg=CARD_WHITE, highlightbackground=BORDER_GREY, highlightthickness=1)
+        outer.grid(row=0, column=col, sticky="nsew", padx=padx)
+        tk.Frame(outer, bg=accent, width=4).pack(side="left", fill="y")
+        body = tk.Frame(outer, bg=CARD_WHITE, padx=12, pady=8)
+        body.pack(side="left", fill="both", expand=True)
+        tk.Label(body, text=title, bg=CARD_WHITE, fg=TEXT_MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        lbl = tk.Label(body, text=val, bg=CARD_WHITE, fg=HEADER_BG, font=FONT_KPI)
+        lbl.pack(anchor="w")
+        return lbl
 
-        ttk.Label(pform, text="Linked Member", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=6)
-        self.link_box = ttk.Combobox(pform, values=[], state="readonly", width=24)
-        self.link_box.grid(row=1, column=0, padx=6, pady=(2, 0))
-        self.link_box.bind("<<ComboboxSelected>>", self.member_chosen)
+    def _update_fee_preview(self):
+        fee, disc, _ = PLANS.get(self.plan_var.get(), [0, 0, 0])
+        self.fee_lbl.config(text=f"Fee: {money(fee)} ({int(disc * 100)}% off)")
 
-        self.player_entry = self.add_entry(pform, "Player Name", 1, 24)
+    def reset_form(self):
+        self.editing_member_id = None
+        self.name_var.set("")
+        self.phone_var.set("")
+        self.dob_var.set("2000-01-01")
+        self.plan_var.set("Monthly")
+        self._update_fee_preview()
 
-        ttk.Label(pform, text="Sport", style="Card.TLabel").grid(row=0, column=2, sticky="w", padx=6)
-        self.sport_box = ttk.Combobox(pform, values=SPORTS, state="readonly", width=15)
-        self.sport_box.grid(row=1, column=2, padx=6, pady=(2, 0))
-        self.sport_box.current(0)
+    def load_selected(self):
+        sel = self.member_table.selection()
+        if not sel:
+            return self.show_warning("Select a member row first.")
+        mid = int(sel[0])
+        for m in self.store.data["members"]:
+            if m["id"] == mid:
+                self.editing_member_id = mid
+                self.name_var.set(m["name"])
+                self.phone_var.set(m["phone"])
+                self.dob_var.set(m["dob"])
+                self.plan_var.set(m["plan"])
+                self._update_fee_preview()
+                return
 
-        ttk.Button(pform, text="Add Player", style="Primary.TButton", command=self.add_player).grid(row=1, column=3, padx=10)
+    def save_member(self):
+        name = self.name_var.get().strip()
+        phone = self.phone_var.get().strip()
+        dob = self.dob_var.get().strip()
+        plan = self.plan_var.get()
 
-        # ---------------- player list
-        player_header = ttk.Frame(self.frame)
-        player_header.pack(fill="x", pady=(12, 4))
-        ttk.Label(player_header, text="Players", font=FONT_BOLD).pack(side="left")
-        ttk.Button(player_header, text="Remove Selected Player", style="Danger.TButton", command=self.delete_player).pack(side="right")
-        self.player_table = make_table(
-            self.frame, ("ID", "Name", "Sport", "Member", "Rating", "Wins", "Losses"), 4,
-            [60, 210, 130, 210, 80, 70, 70],
-        )
-
-    def add_entry(self, parent, label, col, width):
-        ttk.Label(parent, text=label, style="Card.TLabel").grid(row=0, column=col, sticky="w", padx=6)
-        entry = ttk.Entry(parent, width=width)
-        entry.grid(row=1, column=col, padx=6, pady=(2, 0))
-        return entry
-
-    def update_plan_info(self, event=None):
-        plan = self.plan_box.get()
-        fee, discount, days = PLANS[plan]
-        length = "No expiry" if days == 0 else f"{days} days"
-        text = f"{plan}:  Fee {money(fee)}   |   Court discount {discount * 100:.0f}%   |   {length}"
-        if plan == "Youth":
-            text += f"   |   Age {YOUTH_MAX_AGE} and below"
-        elif plan == "Senior":
-            text += f"   |   Age {SENIOR_MIN_AGE} and above"
-        self.plan_label.config(text=text)
-
-    # ================================================================ members
-
-    def register(self):
-        name = self.name_entry.get().strip()
-        phone = self.phone_entry.get().strip()
-        dob = self.dob_entry.get().strip()
-        plan = self.plan_box.get()
-
-        if not name:
-            return self.show_warning("Please enter the member's name.")
-        if not valid_phone(phone):
-            return self.show_warning("Phone number must look like 012-3456789.")
+        if len(name) < 2:
+            return self.show_warning("Please enter a valid member full name.")
+        if len(phone) < 7:
+            return self.show_warning("Please enter a valid contact phone number.")
         try:
-            age = get_age(dob)
+            date.fromisoformat(dob)
         except ValueError:
-            return self.show_warning("Date of birth must be in YYYY-MM-DD format, e.g. 2001-03-12.")
-        if age < 0 or age > 120:
-            return self.show_warning("Please enter a real date of birth.")
-        if plan == "Youth" and age > YOUTH_MAX_AGE:
-            return self.show_warning(f"The Youth plan is only for members aged {YOUTH_MAX_AGE} and below.")
-        if plan == "Senior" and age < SENIOR_MIN_AGE:
-            return self.show_warning(f"The Senior plan is only for members aged {SENIOR_MIN_AGE} and above.")
-        for m in self.store.data["members"]:
-            if m["phone"] == phone:
-                return self.show_warning(f"This phone number is already registered to {m['name']}.")
+            return self.show_warning("DOB must follow YYYY-MM-DD format (e.g., 2002-05-18).")
 
-        fee, discount, days = PLANS[plan]
-        if not self.ask_yes_no("Confirm registration", f"Register {name} on the {plan} plan?\nFee: {money(fee)}"):
-            return
-
-        member_id = self.store.new_id()
-        expires = "-" if days == 0 else str(date.today() + timedelta(days=days))
-        self.store.data["members"].append({
-            "id": member_id, "name": name, "phone": phone,
-            "dob": dob, "plan": plan, "expires": expires,
-        })
-        if fee > 0:
-            self.store.add_payment("Membership", fee, f"Member #{member_id} ({plan})")
-
-        for entry in (self.name_entry, self.phone_entry, self.dob_entry):
-            entry.delete(0, "end")
-
-        self.show_info("Registered", f"{name} is now member #{member_id}.\nPaid: {money(fee)}")
-        self.on_refresh()
-
-    def selected_member(self):
-        selected = self.member_table.selection()
-        if not selected:
-            self.show_warning("Select a member in the table first.")
-            return None
-        member_id = int(selected[0])
-        for m in self.store.data["members"]:
-            if m["id"] == member_id:
-                return m
-        return None
-
-    def renew_member(self):
-        m = self.selected_member()
-        if m is None:
-            return
-
-        fee, discount, days = PLANS[m["plan"]]
-        if days == 0:
-            return self.show_warning("Pay-As-You-Go members do not need to renew.")
-
-        # still active -> add on top of the old expiry; expired -> start from today
-        if m["expires"] >= self.store.today:
-            start = date.fromisoformat(m["expires"])
+        fee = PLANS[plan][0]
+        if self.editing_member_id is not None:
+            mid = self.editing_member_id
+            for m in self.store.data["members"]:
+                if m["id"] == mid:
+                    old_plan = m["plan"]
+                    m["name"] = name
+                    m["phone"] = phone
+                    m["dob"] = dob
+                    if old_plan != plan:
+                        m["plan"] = plan
+                        m["expires"] = compute_expiry(plan, self.store.today)
+                        if fee > 0:
+                            self.store.add_payment("Membership", fee, f"Member #{mid} ({plan})")
+                    break
+            self.reset_form()
+            self.show_info("Updated", f"Member #{mid} ({name}) updated.")
         else:
-            start = date.today()
-        new_expiry = str(start + timedelta(days=days))
+            mid = self.store.new_id()
+            expires = compute_expiry(plan, self.store.today)
+            self.store.data["members"].append({
+                "id": mid,
+                "name": name,
+                "phone": phone,
+                "dob": dob,
+                "plan": plan,
+                "expires": expires,
+            })
+            if fee > 0:
+                self.store.add_payment("Membership", fee, f"Member #{mid} ({plan})")
+            self.reset_form()
+            self.show_info("Registered", f"Member #{mid} ({name}) registered under {plan}.")
 
-        if not self.ask_yes_no("Renew membership", f"Renew {m['name']} ({m['plan']}) until {new_expiry}?\nFee: {money(fee)}"):
-            return
-
-        m["expires"] = new_expiry
-        self.store.add_payment("Membership", fee, f"Renew #{m['id']} ({m['plan']})")
         self.on_refresh()
+
+    def renew_selected(self):
+        sel = self.member_table.selection()
+        if not sel:
+            return self.show_warning("Select a member to renew.")
+        mid = int(sel[0])
+        for m in self.store.data["members"]:
+            if m["id"] == mid:
+                plan = m["plan"]
+                fee, _, days = PLANS.get(plan, [0, 0, 0])
+                if days == 0:
+                    return self.show_warning("Pay-As-You-Go members do not require renewal.")
+                base = m["expires"] if (m["expires"] != "-" and m["expires"] >= self.store.today) else self.store.today
+                m["expires"] = compute_expiry(plan, base)
+                self.store.add_payment("Membership", fee, f"Renewal #{mid} ({plan})")
+                self.show_info("Renewed", f"{m['name']} renewed ({plan}) until {m['expires']}.")
+                self.on_refresh()
+                return
 
     def delete_member(self):
-        m = self.selected_member()
-        if m is None:
-            return
-
-        for b in self.store.data["bookings"]:
-            if b["member"] == m["id"] and b["date"] >= self.store.today:
-                return self.show_warning("This member still has upcoming court bookings. Cancel them first.")
-
-        if not self.ask_yes_no("Delete member", f"Delete member #{m['id']} {m['name']}?\nMembership fees are not refunded."):
-            return
-
-        self.store.data["members"].remove(m)
-        # keep the player's ranking record, just unlink it from the deleted member
-        for p in self.store.data["players"]:
-            if p["member"] == m["id"]:
-                p["member"] = 0
-        self.on_refresh()
-
-    # ================================================================ players
-
-    def member_chosen(self, event=None):
-        member_id = parse_id(self.link_box.get())
-        if member_id != 0:
-            self.player_entry.delete(0, "end")
-            self.player_entry.insert(0, self.store.member_name(member_id))
-
-    def add_player(self):
-        name = self.player_entry.get().strip()
-        sport = self.sport_box.get()
-        member_id = parse_id(self.link_box.get())
-
-        if not name:
-            return self.show_warning("Please enter the player's name.")
-        for p in self.store.data["players"]:
-            if p["name"].lower() == name.lower() and p["sport"] == sport:
-                return self.show_warning(f"{name} is already a {sport} player.")
-
-        player_id = self.store.new_id()
-        self.store.data["players"].append({
-            "id": player_id, "name": name, "sport": sport, "member": member_id,
-            "rating": START_RATING, "wins": 0, "losses": 0, "joined": self.store.today,
-        })
-        self.player_entry.delete(0, "end")
-        self.show_info("Player added", f"{name} added to {sport} rankings (rating {START_RATING}).")
-        self.on_refresh()
-
-    def delete_player(self):
-        selected = self.player_table.selection()
-        if not selected:
-            return self.show_warning("Select a player in the table first.")
-
-        player_id = int(selected[0])
-        for p in self.store.data["players"]:
-            if p["id"] == player_id:
-                if self.ask_yes_no("Remove player", f"Remove {p['name']} ({p['sport']}) from the rankings?"):
-                    self.store.data["players"].remove(p)
+        sel = self.member_table.selection()
+        if not sel:
+            return self.show_warning("Select a member to delete.")
+        mid = int(sel[0])
+        for m in self.store.data["members"]:
+            if m["id"] == mid:
+                if messagebox.askyesno("Delete Member", f"Remove member #{mid} ({m['name']})?"):
+                    self.store.data["members"].remove(m)
+                    if self.editing_member_id == mid:
+                        self.reset_form()
                     self.on_refresh()
                 return
 
-    # refresh both tables when anything changes
-    # Override Tab.refresh(): rebuild both tables after any data change.
-    def refresh(self):
-        self.update_plan_info()
+    def export_members_csv(self):
+        """Export the registered member roster to a CSV file."""
+        members = self.store.data["members"]
+        if not members:
+            return self.show_warning("No members available to export.")
+        filepath = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"members_{self.store.today}.csv",
+            title="Export Member Roster",
+        )
+        if not filepath:
+            return
+        try:
+            with open(filepath, "w", newline="", encoding="utf-8") as file:
+                writer = csv.writer(file)
+                writer.writerow(["Member ID", "Name", "Phone", "DOB", "Plan", "Expires", "Status"])
+                for m in members:
+                    status = "Active" if (m["expires"] == "-" or m["expires"] >= self.store.today) else "Expired"
+                    writer.writerow([m["id"], m["name"], m["phone"], m["dob"], m["plan"], m["expires"], status])
+            self.show_info("Exported", f"Saved {len(members)} member(s) to:\n{filepath}")
+        except OSError as exc:
+            self.show_warning(f"Unable to export CSV file:\n{exc}")
 
+    def refresh_table(self):
         self.clear_table(self.member_table)
-        for idx, m in enumerate(self.store.data["members"]):
-            if m["expires"] == "-":
-                status = "No expiry"
-            elif m["expires"] >= self.store.today:
-                status = "Active"
-            else:
-                status = "Expired"
-            try:
-                age = get_age(m["dob"])
-            except (KeyError, ValueError):
-                age = "-"
-            tag = "even" if idx % 2 == 0 else "odd"
-            values = (m["id"], m["name"], m["phone"], age, m["plan"], m["expires"], status)
-            self.member_table.insert("", "end", iid=str(m["id"]), values=values, tags=(tag,))
+        kw = self.search_var.get().strip().lower()
+        pfilter = self.plan_filter_var.get()
+        members = self.store.data["members"]
 
-        # linked-member dropdown for players (0 = not a member)
-        set_choices(self.link_box, ["0 - Not a member"] + self.store.member_choices()[1:])
+        # Traverse members with a while loop to apply search and plan filters
+        idx = 0
+        count = 0
+        while idx < len(members):
+            m = members[idx]
+            idx += 1
+            if pfilter != "All Plans" and m["plan"] != pfilter:
+                continue
+            if kw and kw not in m["name"].lower() and kw not in m["phone"].lower():
+                continue
+            active = m["expires"] == "-" or m["expires"] >= self.store.today
+            status = "Active" if active else "Expired"
+            disc = f"{int(PLANS.get(m['plan'], [0, 0, 0])[1] * 100)}%"
+            tag = "even" if count % 2 == 0 else "odd"
+            self.member_table.insert(
+                "",
+                "end",
+                iid=str(m["id"]),
+                values=(m["id"], m["name"], m["phone"], m["dob"], m["plan"], disc, m["expires"], status),
+                tags=(tag,),
+            )
+            count += 1
+        self.table_title.config(text=f"Registered Members ({count})")
 
-        self.clear_table(self.player_table)
-        for idx, p in enumerate(self.store.data["players"]):
-            member = self.store.member_name(p["member"]) if p["member"] != 0 else "-"
-            tag = "even" if idx % 2 == 0 else "odd"
-            values = (p["id"], p["name"], p["sport"], member, p["rating"], p["wins"], p["losses"])
-            self.player_table.insert("", "end", iid=str(p["id"]), values=values, tags=(tag,))
+    def refresh(self):
+        members = self.store.data["members"]
+        active_cnt = sum(1 for m in members if m["expires"] == "-" or m["expires"] >= self.store.today)
+        vip_cnt = sum(1 for m in members if m["plan"] in PREMIUM_PLANS)
+        self.kpi_total.config(text=str(len(members)))
+        self.kpi_active.config(text=str(active_cnt))
+        self.kpi_vip.config(text=str(vip_cnt))
+        self._update_fee_preview()
+        self.refresh_table()

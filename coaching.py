@@ -1,552 +1,556 @@
-# Jonathan
-# AMCS1034 Software Development Fundamentals Practical Assignment
-# Application (E) : Sports Centre Management System
-# Module          : Coaching & Class Management Module (one tab of main.py)
-
+"""
+Module 3: Coaching & Class Management Module
+Description:
+    Assigns coaches to private sessions or group classes (e.g., swimming lessons,
+    badminton clinics, yoga, futsal drills, tennis coaching) while tracking coach
+    working hours, commission payouts, and full CRUD session lifecycles.
+"""
+import csv
 import tkinter as tk
-from tkinter import ttk, messagebox
-from datetime import datetime
-import os
+from datetime import date
+from tkinter import filedialog, messagebox, ttk
 
-# Shared colours, fonts, and UI helpers
 from Utils import (
-    BG_MAIN,
+    BORDER_GREY,
     CARD_WHITE,
-    TEXT_MUTED,
-    FONT_BODY,
     FONT_BOLD,
+    FONT_KPI,
+    FONT_SMALL,
     FONT_TITLE,
+    HEADER_BG,
+    SKY_PRIMARY,
+    TEXT_MUTED,
     Tab,
-    money,
     make_table,
+    money,
+    parse_id,
+    set_choices,
 )
 
-# ============================================================
-#  Section 1 : Constants ( values used by the whole module )
-# ============================================================
+SESSION_TYPES = ("Private Session", "Group Class")
+COACHING_SPORTS = ("Badminton", "Swimming", "Yoga", "Futsal", "Tennis")
 
-file_name = "coaching_data.txt"         # Store coaching records in this file
-max_daily_hours = 8                     # Coach working hours per day
-date_format = "%d-%b-%Y"                # Date format : 22-NOV-2026
+DEFAULT_COACHES = [
+    {"id": 1, "name": "Coach Chong Wei", "sport": "Badminton", "rate": 0.60, "hourly_base": 80.0},
+    {"id": 2, "name": "Coach Sarah Lim", "sport": "Swimming", "rate": 0.55, "hourly_base": 75.0},
+    {"id": 3, "name": "Coach Priya Nair", "sport": "Yoga", "rate": 0.50, "hourly_base": 65.0},
+    {"id": 4, "name": "Coach Farhan Ali", "sport": "Futsal", "rate": 0.55, "hourly_base": 90.0},
+    {"id": 5, "name": "Coach Alex Tan", "sport": "Tennis", "rate": 0.60, "hourly_base": 95.0},
+]
 
-# Dictionary : Sports available with respective price per hour (RM)
-sport_rates = {"Swimming": 50.00, "Badminton": 40.00,
-               "Yoga": 30.00, "Pickleball": 45.00}
 
-# Tuple : Tuple is suitable for unchanged session types
-session_types = ("Private", "Group")
-
-# Table columns : Heading and width in pixels
-column_names = ("ID", "Type", "Coach", "Sport", "Date", "Hours", "Pax", "Fee (RM)", "Commission (RM)")
-column_widths = (60, 80, 160, 110, 110, 70, 60, 100, 130)
-
-# =====================================================
-#  Section 2 : Classes ( encapsulation + inheritance )
-# =====================================================
-
-class Session:
-    """Base class : Stores one coaching session details."""
-    def __init__(self, session_id, coach, sport, date, hours, participants):
-        # Encapsulation : Two "__" make these attributes private
-        self.__session_id = session_id
-        self.__coach = coach
-        self.__sport = sport
-        self.__date = date
-        self.set_hours(hours)
-        self.set_participants(participants)
-
-    # Getters : Other code reads private data through these
-    def get_session_id(self):
-        return self.__session_id
-
-    def get_coach(self):
-        return self.__coach
-
-    def get_sport(self):
-        return self.__sport
-
-    def get_date(self):
-        return self.__date
-
-    def get_hours(self):
-        return self.__hours
-
-    def get_participants(self):
-        return self.__participants
-
-    # Setters : Data checked before saving
-    def set_hours(self, hours):
-        if hours < 0.5 or hours > max_daily_hours:
-            raise ValueError("Hours must be in between 0.5 and 8.")
-        self.__hours = hours
-
-    def set_participants(self, participants):
-        if participants < 1 or participants > 20:
-            raise ValueError("Participants must be in between 1 and 20.")
-        self.__participants = participants
-
-    # Calculation
-    def get_type(self):
-        return "Session"
-
-    def get_total_fee(self):
-        # .get() returns 0 if the sport is not in the dictionary
-        return self.__hours * sport_rates.get(self.__sport, 0)
-
-    def get_commission_rate(self):
-        return 0.30
-
-    def get_commission(self):
-        return self.get_total_fee() * self.get_commission_rate()
-
-    def to_line(self):
-        """Convert the record into one line of text for the file."""
-        return (f"{self.get_type()}|{self.__session_id}|{self.__coach}|"
-                f"{self.__sport}|{self.__date}|{self.__hours}|{self.__participants}")
-
-class PrivateSession(Session):
-    """Child class : One coach teaches one student."""
-    def __init__(self, session_id, coach, sport, date, hours, participants = 1):
-        super().__init__(session_id, coach, sport, date, hours, 1)   # super() calls the parent class
-
-    # Override : Replace the parent's version of the method
-    def get_type(self):
-        return "Private"
-
-    def get_commission_rate(self):
-        return 0.40
-
-class GroupClass(Session):
-    """Child class : One coach teaches many students."""
-    def get_type(self):
-        return "Group"
-
-    # Override : Every student pays the hourly fee
-    def get_total_fee(self):
-        return super().get_total_fee() * self.get_participants()
-
-    def get_commission_rate(self):
-        return 0.15
-
-# ==========================================================
-#  Section 3 : User-Defined Functions ( logic without GUI )
-# ==========================================================
-
-def make_session(session_type, session_id, coach, sport, date, hours, participants):
-    """Create the correct object depending on the session type."""
+def calculate_commission(fee, base_rate, session_type):
+    """Compute coach commission using match-case with group-class bonus handling."""
     match session_type:
-        case "Private":
-            return PrivateSession(session_id, coach, sport, date, hours)
-        case "Group":
-            return GroupClass(session_id, coach, sport, date, hours, participants)
+        case "Group Class":
+            # Group classes earn a +5% bonus commission rate (capped at 75%)
+            effective_rate = min(0.75, float(base_rate) + 0.05)
+        case "Private Session":
+            effective_rate = float(base_rate)
         case _:
-            raise ValueError("Session type must be Private or Group.")
+            effective_rate = float(base_rate)
+    return round(float(fee) * effective_rate, 2)
 
-def is_valid_date(text):
-    """Return True if the text is a real date in DD-MMM-YYYY format."""
-    try:
-        datetime.strptime(text, date_format)
-        return True
-    except ValueError:
-        return False
-
-def load_sessions():
-    """Read every line from the file and return a list of session objects."""
-    sessions = []
-    if not os.path.exists(file_name):
-        return sessions                             # First running : NO file yet
-    try:
-        with open(file_name, "r") as file:
-            for line in file:
-                parts = line.strip().split("|")
-                try:
-                    sessions.append(make_session(parts[0], parts[1], parts[2], parts[3],
-                                                 parts[4], float(parts[5]), int(parts[6])))
-                except (ValueError, IndexError):
-                    continue                        # Skip an empty or damaged line
-    except IOError:
-        messagebox.showwarning("File Error!", "Could not read " + file_name)
-    return sessions
-
-def save_sessions(sessions):
-    """Write all session records back into the file."""
-    try:
-        with open(file_name, "w") as file:
-            for session in sessions:
-                file.write(session.to_line() + "\n")
-        return True
-    except IOError:
-        messagebox.showerror("File Error!", "Could not save " + file_name)
-        return False
-
-def generate_id(sessions):
-    """Create a new ID such as S001, S002 that is not used yet."""
-    used_ids = []
-    for session in sessions:
-        used_ids.append(session.get_session_id())
-    number = 1
-    while "S" + str(number).zfill(3) in used_ids:   # Keep counting up until the ID is free
-        number += 1
-    return "S" + str(number).zfill(3)
-
-def find_session(sessions, session_id):
-    """Return the session with the given ID, or None if not found."""
-    for session in sessions:
-        if session.get_session_id() == session_id:
-            return session
-    return None
-
-def get_coach_hours_on_date(sessions, coach, date, ignore_id = ""):
-    """Add up the hours a coach already works on one date."""
-    total = 0
-    for session in sessions:
-        if session.get_coach() == coach and session.get_date() == date and session.get_session_id() != ignore_id:
-            total += session.get_hours()
-    return total
-
-def search_sessions(sessions, field, keyword):
-    """Return the sessions that contain the keyword in the chosen field."""
-    keyword = keyword.strip().lower()
-    results = []
-    for session in sessions:
-        match field:
-            case "Session ID":
-                text = session.get_session_id()
-            case "Coach":
-                text = session.get_coach()
-            case "Sport":
-                text = session.get_sport()
-            case _:
-                text = session.get_session_id() + " " + session.get_coach() + " " + session.get_sport()
-        if keyword in text.lower():
-            results.append(session)
-    return results
-
-def build_coach_summary(sessions):
-    """Return a dictionary : Coach name --> [total hours, total commission]."""
-    coach_set = set()                               # A set keeps only unique names
-    for session in sessions:
-        coach_set.add(session.get_coach())
-
-    summary = {}
-    for coach in sorted(coach_set):
-        summary[coach] = [0, 0]
-    for session in sessions:
-        summary[session.get_coach()][0] += session.get_hours()
-        summary[session.get_coach()][1] += session.get_commission()
-    return summary
-
-# =======================
-#  Section 4 : GUI Class
-# =======================
 
 class CoachingTab(Tab):
-    """One tab of the main program : Coaching & Class Management.
+    """Coaching & Group Class Scheduling, Hours & Commission Tracking tab."""
 
-    Inherits the shared tab frame and helpers from Tab; overrides refresh().
-    """
-    def __init__(self, notebook, store, refresh_all):
-        super().__init__(notebook, store, refresh_all, title="  Coaching & Classes")
-        self.sessions = load_sessions()     # list of Session objects
-        self.selected_id = ""               # ID of the row that the user clicked
+    def __init__(self, notebook, store, on_refresh):
+        self.__editing_session_id = None
+        self.title_var = tk.StringVar(value="Badminton Clinic")
+        self.type_var = tk.StringVar(value="Group Class")
+        self.sport_var = tk.StringVar(value="Badminton")
+        self.coach_var = tk.StringVar()
+        self.date_var = tk.StringVar(value=store.today)
+        self.hours_var = tk.StringVar(value="2")
+        self.fee_var = tk.StringVar(value="160.00")
+        self.student_var = tk.StringVar()
 
-        # StringVar holds the value chosen by a group of radio buttons
-        self.type_var = tk.StringVar(value = "Private")
-        self.sport_var = tk.StringVar(value = "Swimming")
-        self.search_var = tk.StringVar(value = "Coach")
+        self.search_var = tk.StringVar()
+        self.type_filter_var = tk.StringVar(value="All Types")
+        self.sport_filter_var = tk.StringVar(value="All Sports")
 
-        # Two extra styles with the same colours as main.py
-        style = ttk.Style()
-        style.configure("Card.TFrame", background = CARD_WHITE)
-        style.configure("Card.TRadiobutton", background = CARD_WHITE, font = FONT_BODY)
+        self._ensure_coaching_data(store)
+        super().__init__(notebook, store, on_refresh, title="  Coaching & Classes")
+        self.build_ui()
 
-        self.create_widgets()
-        self.refresh()
+    @property
+    def editing_session_id(self):
+        """Return currently edited coaching session ID, or None in create mode."""
+        return self.__editing_session_id
 
-    def add_field(self, parent, text, row, column):
-        """A label with an input box next to it. Returns the input box."""
-        ttk.Label(parent, text = text, style = "Card.TLabel").grid(row = row, column = column, sticky = "w", pady = 6)
-        entry = ttk.Entry(parent, width = 22, font = FONT_BODY)
-        entry.grid(row = row, column = column + 1, sticky = "w", padx = (8, 24))
-        return entry
-
-    def add_radios(self, parent, choices, variable, command = None):
-        """One radio button for every choice."""
-        for choice in choices:
-            ttk.Radiobutton(parent, text = choice, variable = variable, value = choice,
-                            style = "Card.TRadiobutton", command = command).pack(side = "left", padx = (0, 12))
-
-    # ---------- Building the screen ----------
-    def create_widgets(self):
-        ttk.Label(self.frame, text = "Coaching & Class Management", font = FONT_TITLE).grid(row = 0, column = 0, sticky = "w", pady = (0, 10))
-
-        # Box 1 : Session details form
-        form = ttk.LabelFrame(self.frame, text = " Session Details ", padding = 12)
-        form.grid(row = 1, column = 0, sticky = "ew")
-
-        self.coach_entry = self.add_field(form, "Coach Name", 0, 0)
-        self.date_entry = self.add_field(form, "Date (DD-MMM-YYYY)", 0, 2)
-        self.hours_entry = self.add_field(form, "Hours (0.5 - 8)", 1, 2)
-        self.people_entry = self.add_field(form, "Participants", 3, 0)
-
-        ttk.Label(form, text = "Session Type", style = "Card.TLabel").grid(row = 1, column = 0, sticky = "w", pady = 6)
-        type_box = ttk.Frame(form, style = "Card.TFrame")
-        type_box.grid(row = 1, column = 1, sticky = "w", padx = (8, 24))
-        self.add_radios(type_box, session_types, self.type_var, self.toggle_participants)
-
-        ttk.Label(form, text = "Sport", style = "Card.TLabel").grid(row = 2, column = 0, sticky = "w", pady = 6)
-        sport_box = ttk.Frame(form, style = "Card.TFrame")
-        sport_box.grid(row = 2, column = 1, columnspan = 3, sticky = "w", padx = (8, 0))
-        self.add_radios(sport_box, sport_rates, self.sport_var)
-
-        ttk.Label(form, text = "Group only, 2 - 20      Example date : 01-JAN-2027",
-                  style = "Card.TLabel", foreground = TEXT_MUTED).grid(row = 3, column = 2, columnspan = 2, sticky = "w")
-        self.selected_label = ttk.Label(form, text = "Click a row in the table to edit or delete it.",
-                                        style = "Card.TLabel", foreground = TEXT_MUTED)
-        self.selected_label.grid(row = 4, column = 0, columnspan = 4, sticky = "w", pady = (8, 0))
-
-        # Action buttons : Created with a loop
-        button_row = ttk.Frame(self.frame)
-        button_row.grid(row = 2, column = 0, sticky = "w", pady = 10)
-        buttons = (("Add Session", "Primary.TButton", self.add_session),
-                   ("Update", "Primary.TButton", self.update_session),
-                   ("Delete", "Danger.TButton", self.delete_session),
-                   ("Clear", "Primary.TButton", self.clear_form),
-                   ("Coach Report", "Primary.TButton", self.show_report))
-        for text, style, command in buttons:
-            ttk.Button(button_row, text = text, style = style, command = command).pack(side = "left", padx = (0, 8))
-
-        # Box 2 : Search
-        search_box = ttk.LabelFrame(self.frame, text = " Search ", padding = 10)
-        search_box.grid(row = 3, column = 0, sticky = "ew")
-        ttk.Label(search_box, text = "Search by", style = "Card.TLabel").pack(side = "left", padx = (0, 8))
-        self.add_radios(search_box, ("Coach", "Sport", "Session ID", "All"), self.search_var)
-        self.search_entry = ttk.Entry(search_box, width = 20, font = FONT_BODY)
-        self.search_entry.pack(side = "left", padx = 8)
-        ttk.Button(search_box, text = "Search", style = "Primary.TButton", command = self.search_session).pack(side = "left", padx = (0, 8))
-        ttk.Button(search_box, text = "Show All", style = "Primary.TButton", command = self.show_all).pack(side = "left")
-
-        # Summary line + records table (make_table comes from main.py)
-        self.summary_label = ttk.Label(self.frame, text = "", font = FONT_BOLD)
-        self.summary_label.grid(row = 4, column = 0, sticky = "w", pady = (10, 4))
-        table_holder = ttk.Frame(self.frame)
-        table_holder.grid(row = 5, column = 0, sticky = "ew")
-        self.table = make_table(table_holder, column_names, 8, column_widths)
-        self.table.bind("<<TreeviewSelect>>", self.select_row)
-
-        self.status_label = ttk.Label(self.frame, text = "Ready.", style = "Muted.TLabel")
-        self.status_label.grid(row = 6, column = 0, sticky = "w", pady = (8, 0))
-
-        self.toggle_participants()          # Starts locked because Private is chosen first
-
-    # ---------- Override Tab.refresh(): called by main.py after any tab saves ----------
-    def refresh(self):
-        self.show_records(self.sessions)
-        self.update_summary()
-
-    def toggle_participants(self):
-        """Private = always 1 student, so the box is locked. Group = user types."""
-        self.people_entry.config(state = "normal")
-        self.people_entry.delete(0, tk.END)
-        if self.type_var.get() == "Private":
-            self.people_entry.insert(0, "1")
-            self.people_entry.config(state = "disabled")
-
-    # ---------- Showing data ----------
-    def show_records(self, session_list):
-        """Clear the table, then add one row for every session in the list."""
-        self.clear_table(self.table)
-
-        row_number = 0
-        for session in session_list:
-            if row_number % 2 == 0:
-                tag = "even"
+    @editing_session_id.setter
+    def editing_session_id(self, value):
+        """Toggle form submit button caption between Create and Update modes."""
+        self.__editing_session_id = value
+        if hasattr(self, "save_btn"):
+            if value is None:
+                self.save_btn.config(text="Assign Session")
             else:
-                tag = "odd"
-            self.table.insert("", "end", tags = (tag,), values = (
-                session.get_session_id(), session.get_type(), session.get_coach(),
-                session.get_sport(), session.get_date(), session.get_hours(),
-                session.get_participants(), f"{session.get_total_fee():.2f}",
-                f"{session.get_commission():.2f}"))
-            row_number += 1
+                self.save_btn.config(text=f"Update #{value}")
 
-    def update_summary(self):
-        """Add up all sessions and show one summary line."""
-        total_hours = 0
-        total_commission = 0
-        for session in self.sessions:
-            total_hours += session.get_hours()
-            total_commission += session.get_commission()
-        self.summary_label.config(text = f"Total sessions : {len(self.sessions)}"
-                                         f"Total hours : {total_hours}"
-                                         f"Total commission : {money(total_commission)}")
+    def _ensure_coaching_data(self, store):
+        """Seed default coach roster and sample sessions if not yet in store.data."""
+        if "coaches" not in store.data or not store.data["coaches"]:
+            store.data["coaches"] = [dict(c) for c in DEFAULT_COACHES]
+        if "coaching_sessions" not in store.data:
+            store.data["coaching_sessions"] = [
+                {
+                    "id": 1,
+                    "title": "Junior Badminton Clinic",
+                    "type": "Group Class",
+                    "sport": "Badminton",
+                    "coach_id": 1,
+                    "date": store.today,
+                    "hours": 2,
+                    "fee": 160.0,
+                    "commission": calculate_commission(160.0, 0.60, "Group Class"),
+                    "student": "Group (8 pax)",
+                },
+                {
+                    "id": 2,
+                    "title": "Private Swimming Lesson",
+                    "type": "Private Session",
+                    "sport": "Swimming",
+                    "coach_id": 2,
+                    "date": store.today,
+                    "hours": 1,
+                    "fee": 85.0,
+                    "commission": calculate_commission(85.0, 0.55, "Private Session"),
+                    "student": "Aiman Hakim",
+                },
+                {
+                    "id": 3,
+                    "title": "Evening Wellness Yoga",
+                    "type": "Group Class",
+                    "sport": "Yoga",
+                    "coach_id": 3,
+                    "date": store.today,
+                    "hours": 1,
+                    "fee": 120.0,
+                    "commission": calculate_commission(120.0, 0.50, "Group Class"),
+                    "student": "Group (10 pax)",
+                },
+            ]
+            # Seed matching payments if no Coaching payments exist yet
+            has_coaching_pay = any(p.get("category") == "Coaching" for p in store.data.get("payments", []))
+            if not has_coaching_pay:
+                for s in store.data["coaching_sessions"]:
+                    store.add_payment("Coaching", s["fee"], f"Session #{s['id']} ({s['title']})")
 
-    def show_all(self):
-        self.search_entry.delete(0, tk.END)
-        self.refresh()
-        self.status_label.config(text = "Showing all records.")
+    def build_ui(self):
+        """Construct the Coaching & Class Management user interface."""
+        header = ttk.Frame(self.frame)
+        header.pack(fill="x", pady=(0, 8))
+        ttk.Label(header, text="Coaching & Class Management", font=FONT_TITLE).pack(side="left")
+        ttk.Label(
+            header,
+            text="Assign private lessons or group classes • Track coach hours & commissions (+5% group bonus)",
+            style="Muted.TLabel",
+        ).pack(side="right", pady=(6, 0))
 
-    def clear_form(self):
-        """Empty every input box."""
-        self.selected_id = ""
-        self.selected_label.config(text = "Click a row in the table to edit or delete it.")
-        for box in (self.coach_entry, self.date_entry, self.hours_entry):
-            box.delete(0, tk.END)
-        self.type_var.set("Private")
-        self.sport_var.set("Swimming")
-        self.toggle_participants()
+        # Top KPI Cards
+        kpi_row = ttk.Frame(self.frame)
+        kpi_row.pack(fill="x", pady=(0, 10))
+        for i in range(4):
+            kpi_row.columnconfigure(i, weight=1, uniform="ckpi")
 
-    def select_row(self, event):
-        """When the user clicks a row, copy that record into the form."""
-        chosen = self.table.selection()
-        if len(chosen) == 0:
+        self.kpi_sessions = self._kpi_card(kpi_row, 0, "TOTAL SESSIONS", "0", SKY_PRIMARY, (0, 6))
+        self.kpi_hours = self._kpi_card(kpi_row, 1, "COACHING HOURS", "0 hrs", "#10B981", (6, 6))
+        self.kpi_fees = self._kpi_card(kpi_row, 2, "GROSS CLASS FEES", "RM 0.00", "#6366F1", (6, 6))
+        self.kpi_comm = self._kpi_card(kpi_row, 3, "TOTAL COMMISSIONS", "RM 0.00", "#F59E0B", (6, 0))
+
+        # Session / Class Assignment Form
+        form = ttk.LabelFrame(self.frame, text="Assign / Edit Coaching Session or Group Class", padding=10)
+        form.pack(fill="x", pady=4)
+
+        ttk.Label(form, text="Class / Session Title", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", padx=6)
+        ttk.Entry(form, textvariable=self.title_var, width=22).grid(row=1, column=0, padx=6, pady=(3, 6))
+
+        ttk.Label(form, text="Session Type", style="CardBold.TLabel").grid(row=0, column=1, sticky="w", padx=6)
+        tbox = ttk.Combobox(form, textvariable=self.type_var, values=list(SESSION_TYPES), state="readonly", width=15)
+        tbox.grid(row=1, column=1, padx=6, pady=(3, 6))
+        tbox.bind("<<ComboboxSelected>>", lambda _e: self._update_commission_preview())
+
+        ttk.Label(form, text="Sport / Activity", style="CardBold.TLabel").grid(row=0, column=2, sticky="w", padx=6)
+        ttk.Combobox(form, textvariable=self.sport_var, values=list(COACHING_SPORTS), state="readonly", width=12).grid(
+            row=1, column=2, padx=6, pady=(3, 6)
+        )
+
+        ttk.Label(form, text="Assigned Coach", style="CardBold.TLabel").grid(row=0, column=3, sticky="w", padx=6)
+        self.coach_box = ttk.Combobox(form, textvariable=self.coach_var, state="readonly", width=22)
+        self.coach_box.grid(row=1, column=3, padx=6, pady=(3, 6))
+        self.coach_box.bind("<<ComboboxSelected>>", lambda _e: self._on_coach_changed())
+
+        ttk.Label(form, text="Date (YYYY-MM-DD)", style="CardBold.TLabel").grid(row=0, column=4, sticky="w", padx=6)
+        ttk.Entry(form, textvariable=self.date_var, width=13).grid(row=1, column=4, padx=6, pady=(3, 6))
+
+        ttk.Label(form, text="Hours", style="CardBold.TLabel").grid(row=2, column=0, sticky="w", padx=6)
+        hbox = ttk.Combobox(form, textvariable=self.hours_var, values=["1", "2", "3", "4"], state="readonly", width=10)
+        hbox.grid(row=3, column=0, sticky="w", padx=6, pady=(3, 0))
+        hbox.bind("<<ComboboxSelected>>", lambda _e: self._auto_estimate_fee())
+
+        ttk.Label(form, text="Session Fee (RM)", style="CardBold.TLabel").grid(row=2, column=1, sticky="w", padx=6)
+        fee_entry = ttk.Entry(form, textvariable=self.fee_var, width=15)
+        fee_entry.grid(row=3, column=1, padx=6, pady=(3, 0))
+        self.fee_var.trace_add("write", lambda *_a: self._update_commission_preview())
+
+        ttk.Label(form, text="Student / Group Note", style="CardBold.TLabel").grid(row=2, column=2, columnspan=2, sticky="w", padx=6)
+        self.student_box = ttk.Combobox(form, textvariable=self.student_var, width=36)
+        self.student_box.grid(row=3, column=2, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+
+        self.comm_preview_lbl = ttk.Label(
+            form,
+            text="Coach Comm: RM 0.00",
+            style="Card.TLabel",
+            font=("Segoe UI", 10, "bold"),
+            foreground=SKY_PRIMARY,
+        )
+        self.comm_preview_lbl.grid(row=2, column=4, sticky="w", padx=6)
+
+        btn_wrap = tk.Frame(form, bg=CARD_WHITE)
+        btn_wrap.grid(row=3, column=4, sticky="w", padx=6, pady=(3, 0))
+        self.save_btn = ttk.Button(btn_wrap, text="Assign Session", style="Primary.TButton", command=self.save_session)
+        self.save_btn.pack(side="left", padx=(0, 6))
+        ttk.Button(btn_wrap, text="Reset", style="Ghost.TButton", command=self.reset_form).pack(side="left")
+
+        # Assigned Sessions Filter & Action Bar
+        sbar = ttk.Frame(self.frame)
+        sbar.pack(fill="x", pady=(10, 4))
+        self.session_title_lbl = ttk.Label(sbar, text="Scheduled Sessions & Classes", font=FONT_BOLD)
+        self.session_title_lbl.pack(side="left")
+
+        ttk.Label(sbar, text="Search:", font=FONT_BOLD).pack(side="left", padx=(14, 4))
+        ttk.Entry(sbar, textvariable=self.search_var, width=16).pack(side="left")
+        self.search_var.trace_add("write", lambda *_a: self.refresh_sessions_table())
+
+        ttk.Label(sbar, text="Type:", font=FONT_BOLD).pack(side="left", padx=(8, 4))
+        tf = ttk.Combobox(sbar, textvariable=self.type_filter_var, values=["All Types"] + list(SESSION_TYPES), state="readonly", width=14)
+        tf.pack(side="left")
+        tf.bind("<<ComboboxSelected>>", lambda _e: self.refresh_sessions_table())
+
+        ttk.Label(sbar, text="Sport:", font=FONT_BOLD).pack(side="left", padx=(8, 4))
+        sf = ttk.Combobox(sbar, textvariable=self.sport_filter_var, values=["All Sports"] + list(COACHING_SPORTS), state="readonly", width=11)
+        sf.pack(side="left")
+        sf.bind("<<ComboboxSelected>>", lambda _e: self.refresh_sessions_table())
+
+        ttk.Button(sbar, text="Delete Selected", style="Danger.TButton", command=self.delete_session).pack(side="right")
+        ttk.Button(sbar, text="Edit Selected", style="Secondary.TButton", command=self.load_selected_session).pack(side="right", padx=(0, 6))
+
+        self.session_table = make_table(
+            self.frame,
+            ("ID", "Date", "Title", "Type", "Sport", "Coach", "Hrs", "Fee", "Commission", "Participant"),
+            5,
+            [50, 95, 170, 115, 90, 150, 50, 90, 95, 130],
+        )
+        self.session_table.bind("<Double-1>", lambda _e: self.load_selected_session())
+
+        # Coach Hours & Commission Summary Section
+        cbar = ttk.Frame(self.frame)
+        cbar.pack(fill="x", pady=(10, 4))
+        ttk.Label(cbar, text="Coach Working Hours & Commission Summary", font=FONT_BOLD).pack(side="left")
+        ttk.Button(cbar, text="Export Payroll CSV", style="Ghost.TButton", command=self.export_coach_csv).pack(side="right")
+
+        self.coach_table = make_table(
+            self.frame,
+            ("Coach ID", "Coach Name", "Specialty", "Base Rate", "Sessions", "Working Hours", "Total Fees", "Commission Earned"),
+            4,
+            [80, 185, 110, 90, 85, 120, 120, 145],
+        )
+
+    def _kpi_card(self, parent, col, title, val, accent, padx):
+        outer = tk.Frame(parent, bg=CARD_WHITE, highlightbackground=BORDER_GREY, highlightthickness=1)
+        outer.grid(row=0, column=col, sticky="nsew", padx=padx)
+        tk.Frame(outer, bg=accent, width=4).pack(side="left", fill="y")
+        body = tk.Frame(outer, bg=CARD_WHITE, padx=12, pady=7)
+        body.pack(side="left", fill="both", expand=True)
+        tk.Label(body, text=title, bg=CARD_WHITE, fg=TEXT_MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        lbl = tk.Label(body, text=val, bg=CARD_WHITE, fg=HEADER_BG, font=FONT_KPI)
+        lbl.pack(anchor="w")
+        return lbl
+
+    def _find_coach(self, coach_id):
+        for coach in self.store.data["coaches"]:
+            if coach["id"] == coach_id:
+                return coach
+        return self.store.data["coaches"][0]
+
+    def _on_coach_changed(self):
+        cid = parse_id(self.coach_var.get())
+        coach = self._find_coach(cid)
+        self.sport_var.set(coach["sport"])
+        self._auto_estimate_fee()
+
+    def _auto_estimate_fee(self):
+        if self.editing_session_id is not None:
+            self._update_commission_preview()
             return
-        session = find_session(self.sessions, str(self.table.item(chosen[0])["values"][0]))
-        if session is None:
-            return
+        try:
+            hrs = int(self.hours_var.get())
+            coach = self._find_coach(parse_id(self.coach_var.get()))
+            est = float(coach["hourly_base"]) * hrs
+            self.fee_var.set(f"{est:.2f}")
+        except (ValueError, KeyError):
+            pass
+        self._update_commission_preview()
 
-        self.selected_id = session.get_session_id()
-        self.selected_label.config(text = "Editing session " + self.selected_id + " : change the details, then click Update.")
-        self.type_var.set(session.get_type())
-        self.toggle_participants()
-        self.sport_var.set(session.get_sport())
-        for box, value in ((self.coach_entry, session.get_coach()), (self.date_entry, session.get_date()),
-                           (self.hours_entry, str(session.get_hours()))):
-            box.delete(0, tk.END)
-            box.insert(0, value)
-        if session.get_type() == "Group":
-            self.people_entry.insert(0, str(session.get_participants()))
+    def _update_commission_preview(self):
+        try:
+            fee = float(self.fee_var.get().strip())
+            coach = self._find_coach(parse_id(self.coach_var.get()))
+            comm = calculate_commission(fee, coach["rate"], self.type_var.get())
+            self.comm_preview_lbl.config(text=f"Coach Comm: {money(comm)}")
+        except (ValueError, KeyError):
+            self.comm_preview_lbl.config(text="Coach Comm: RM 0.00")
 
-    # ---------- Reading and checking the form ----------
-    def get_form_data(self):
-        """Read the form, check every value and return them as a tuple."""
-        session_type = self.type_var.get()
+    def reset_form(self):
+        self.editing_session_id = None
+        self.title_var.set("Badminton Clinic")
+        self.type_var.set("Group Class")
+        self.date_var.set(self.store.today)
+        self.hours_var.set("2")
+        self.student_var.set("Group (8 pax)")
+        self._auto_estimate_fee()
+
+    def load_selected_session(self):
+        sel = self.session_table.selection()
+        if not sel:
+            return self.show_warning("Select a session row first.")
+        sid = int(sel[0])
+        for s in self.store.data["coaching_sessions"]:
+            if s["id"] == sid:
+                self.editing_session_id = sid
+                coach = self._find_coach(s["coach_id"])
+                self.title_var.set(s["title"])
+                self.type_var.set(s["type"])
+                self.sport_var.set(s["sport"])
+                self.coach_var.set(f"{coach['id']} - {coach['name']} ({coach['sport']})")
+                self.date_var.set(s["date"])
+                self.hours_var.set(str(s["hours"]))
+                self.fee_var.set(f"{float(s['fee']):.2f}")
+                self.student_var.set(s["student"])
+                self._update_commission_preview()
+                return
+
+    def save_session(self):
+        title = self.title_var.get().strip()
+        stype = self.type_var.get()
         sport = self.sport_var.get()
-        coach = self.coach_entry.get().strip().title()    # strip() removes spaces, title() capitalises
-        date = self.date_entry.get().strip()
+        day = self.date_var.get().strip()
+        student = self.student_var.get().strip() or "Walk-in / Group"
 
-        if coach == "":
-            raise ValueError("Coach name cannot be empty.")
-        if not coach.replace(" ", "").isalpha():
-            raise ValueError("Coach name must contain letters only.")
-        if not is_valid_date(date):
-            raise ValueError("Date must be a real date like 01-JAN-2027.")
-        date = datetime.strptime(date, date_format).strftime(date_format).upper()   # 1-jan-2027 becomes 01-JAN-2027
-
+        if len(title) < 3:
+            return self.show_warning("Please enter a descriptive class or session title.")
         try:
-            hours = float(self.hours_entry.get())
+            date.fromisoformat(day)
         except ValueError:
-            raise ValueError("Hours must be a number.")
-        if hours < 0.5 or hours > max_daily_hours:
-            raise ValueError("Hours must be in between 0.5 and 8.")
+            return self.show_warning("Session date must use YYYY-MM-DD format.")
 
-        participants = 1                                  # Private always has 1 student
-        if session_type == "Group":
-            try:
-                participants = int(self.people_entry.get())
-            except ValueError:
-                raise ValueError("Participants must be a whole number.")
-            if participants < 2:
-                raise ValueError("A group class needs at least 2 participants.")
-
-        return session_type, coach, sport, date, hours, participants
-
-    def check_daily_limit(self, coach, date, hours, ignore_id = ""):
-        """Stop the coach from working more than 8 hours in one day."""
-        already = get_coach_hours_on_date(self.sessions, coach, date, ignore_id)
-        if already + hours > max_daily_hours:
-            raise ValueError(f"{coach} already has {already} hour(s) on {date}.\nMaximum is {max_daily_hours} hours per day.")
-
-    # ---------- Create ----------
-    def add_session(self):
         try:
-            session_type, coach, sport, date, hours, participants = self.get_form_data()
-            self.check_daily_limit(coach, date, hours)
-            new_id = generate_id(self.sessions)
-            session = make_session(session_type, new_id, coach, sport, date, hours, participants)
-            self.sessions.append(session)
+            hrs = int(self.hours_var.get())
+            fee = round(float(self.fee_var.get().strip()), 2)
+            coach_id = parse_id(self.coach_var.get())
+        except ValueError:
+            return self.show_warning("Hours and Fee must be valid numbers.")
 
-            if save_sessions(self.sessions):
-                # The fee goes to the shared payments list, so the finance tab can see it
-                self.store.add_payment("Coaching", session.get_total_fee(), "Session " + new_id)
-                self.on_refresh()
-                self.clear_form()
-                self.status_label.config(text = f"Session {new_id} added. Fee : {money(session.get_total_fee())}")
-        except ValueError as error:
-            self.show_warning(str(error))
+        if hrs <= 0 or fee < 0:
+            return self.show_warning("Hours must be positive and Fee cannot be negative.")
 
-    # ---------- Update ----------
-    def update_session(self):
-        if self.selected_id == "":
-            self.show_warning("Click a row in the table first.")
-            return
-        try:
-            session_type, coach, sport, date, hours, participants = self.get_form_data()
-            self.check_daily_limit(coach, date, hours, self.selected_id)
-            old_fee = find_session(self.sessions, self.selected_id).get_total_fee()
-            new_session = make_session(session_type, self.selected_id, coach, sport, date, hours, participants)
+        coach = self._find_coach(coach_id)
+        commission = calculate_commission(fee, coach["rate"], stype)
 
-            for index in range(len(self.sessions)):       # Replace the old record at the same position
-                if self.sessions[index].get_session_id() == self.selected_id:
-                    self.sessions[index] = new_session
+        if self.editing_session_id is not None:
+            sid = self.editing_session_id
+            for s in self.store.data["coaching_sessions"]:
+                if s["id"] == sid:
+                    old_fee = float(s["fee"])
+                    diff = round(fee - old_fee, 2)
+                    s["title"] = title
+                    s["type"] = stype
+                    s["sport"] = sport
+                    s["coach_id"] = coach["id"]
+                    s["date"] = day
+                    s["hours"] = hrs
+                    s["fee"] = fee
+                    s["commission"] = commission
+                    s["student"] = student
+                    if diff != 0:
+                        label = f"Session #{sid} Fee Adj"
+                        self.store.add_payment("Coaching", diff, label)
+                    break
+            self.reset_form()
+            self.show_info("Updated", f"Coaching Session #{sid} updated.\nCommission: {money(commission)}")
+        else:
+            sid = self.store.new_id()
+            self.store.data["coaching_sessions"].append({
+                "id": sid,
+                "title": title,
+                "type": stype,
+                "sport": sport,
+                "coach_id": coach["id"],
+                "date": day,
+                "hours": hrs,
+                "fee": fee,
+                "commission": commission,
+                "student": student,
+            })
+            self.store.add_payment("Coaching", fee, f"Session #{sid} ({title})")
+            self.reset_form()
+            self.show_info("Session Assigned", f"Assigned '{title}' to {coach['name']}.\nFee: {money(fee)} | Comm: {money(commission)}")
 
-            if save_sessions(self.sessions):
-                difference = new_session.get_total_fee() - old_fee      # Only the extra fee is added
-                if difference != 0:
-                    self.store.add_payment("Coaching", difference, "Adjustment " + self.selected_id)
-                self.on_refresh()
-                self.status_label.config(text = f"Session {self.selected_id} updated.")
-                self.clear_form()
-        except ValueError as error:
-            self.show_warning(str(error))
+        self.on_refresh()
 
-    # ---------- Delete ----------
     def delete_session(self):
-        if self.selected_id == "":
-            self.show_warning("Click a row in the table first.")
+        sel = self.session_table.selection()
+        if not sel:
+            return self.show_warning("Select a coaching session to delete.")
+        sid = int(sel[0])
+        for s in self.store.data["coaching_sessions"]:
+            if s["id"] == sid:
+                if messagebox.askyesno("Delete Session", f"Cancel session #{sid} ({s['title']}) and refund {money(s['fee'])}?"):
+                    self.store.data["coaching_sessions"].remove(s)
+                    self.store.add_payment("Coaching", -float(s["fee"]), f"Refund Session #{sid}")
+                    if self.editing_session_id == sid:
+                        self.reset_form()
+                    self.on_refresh()
+                return
+
+    def _build_coach_summary_rows(self):
+        """Aggregate working hours, gross fees, and commissions per coach."""
+        summary = {}
+        for c in self.store.data["coaches"]:
+            summary[c["id"]] = {
+                "id": c["id"],
+                "name": c["name"],
+                "sport": c["sport"],
+                "rate": c["rate"],
+                "sessions": 0,
+                "hours": 0,
+                "fees": 0.0,
+                "commission": 0.0,
+            }
+        # Iterate through sessions with a while loop to accumulate metrics
+        sessions = self.store.data["coaching_sessions"]
+        idx = 0
+        while idx < len(sessions):
+            s = sessions[idx]
+            cid = s["coach_id"]
+            if cid in summary:
+                summary[cid]["sessions"] += 1
+                summary[cid]["hours"] += int(s["hours"])
+                summary[cid]["fees"] += float(s["fee"])
+                summary[cid]["commission"] += float(s["commission"])
+            idx += 1
+        return list(summary.values())
+
+    def export_coach_csv(self):
+        """Export coach working hours and commission summary to a CSV report."""
+        rows = self._build_coach_summary_rows()
+        filepath = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"coach_payroll_{self.store.today}.csv",
+            title="Export Coach Working Hours & Commissions",
+        )
+        if not filepath:
             return
-        if self.ask_yes_no("Confirm", f"Delete session {self.selected_id}?"):     # Ask before deleting
-            session = find_session(self.sessions, self.selected_id)
-            self.sessions.remove(session)
-            if save_sessions(self.sessions):
-                self.store.add_payment("Coaching", -session.get_total_fee(), "Refund " + self.selected_id)
-                self.on_refresh()
-                self.status_label.config(text = f"Session {self.selected_id} deleted.")
-                self.clear_form()
+        try:
+            with open(filepath, "w", newline="", encoding="utf-8") as file:
+                writer = csv.writer(file)
+                writer.writerow(["Coach ID", "Coach Name", "Specialty", "Base Rate %", "Sessions", "Working Hours", "Total Fees (RM)", "Commission Earned (RM)"])
+                for r in rows:
+                    writer.writerow([
+                        r["id"],
+                        r["name"],
+                        r["sport"],
+                        f"{int(r['rate'] * 100)}%",
+                        r["sessions"],
+                        r["hours"],
+                        f"{r['fees']:.2f}",
+                        f"{r['commission']:.2f}",
+                    ])
+            self.show_info("Exported", f"Coach payroll report saved to:\n{filepath}")
+        except OSError as exc:
+            self.show_warning(f"Unable to save CSV report:\n{exc}")
 
-    # ---------- Search ----------
-    def search_session(self):
-        if self.search_entry.get().strip() == "":
-            self.show_warning("Please type a keyword.")
-            return
-        results = search_sessions(self.sessions, self.search_var.get(), self.search_entry.get())
-        self.show_records(results)
-        self.status_label.config(text = f"{len(results)} record(s) found.")
+    def refresh_sessions_table(self):
+        self.clear_table(self.session_table)
+        kw = self.search_var.get().strip().lower()
+        tfilter = self.type_filter_var.get()
+        sfilter = self.sport_filter_var.get()
 
-    # ---------- Report ----------
-    def show_report(self):
-        """Open a new window showing hours worked and commission for each coach."""
-        summary = build_coach_summary(self.sessions)
-        if len(summary) == 0:
-            self.show_info("Report", "There are no records yet.")
-            return
+        count = 0
+        for s in reversed(self.store.data["coaching_sessions"]):
+            if tfilter != "All Types" and s["type"] != tfilter:
+                continue
+            if sfilter != "All Sports" and s["sport"] != sfilter:
+                continue
+            coach_name = self._find_coach(s["coach_id"])["name"]
+            searchable = f"{s['title']} {coach_name} {s['student']} {s['sport']}".lower()
+            if kw and kw not in searchable:
+                continue
+            tag = "even" if count % 2 == 0 else "odd"
+            self.session_table.insert(
+                "",
+                "end",
+                iid=str(s["id"]),
+                values=(
+                    s["id"],
+                    s["date"],
+                    s["title"],
+                    s["type"],
+                    s["sport"],
+                    coach_name,
+                    f"{s['hours']}h",
+                    money(s["fee"]),
+                    money(s["commission"]),
+                    s["student"],
+                ),
+                tags=(tag,),
+            )
+            count += 1
+        self.session_title_lbl.config(text=f"Scheduled Sessions & Classes ({count})")
 
-        report = tk.Toplevel(self.frame)
-        report.title("Coach Hours & Commission Report")
-        report.configure(bg = BG_MAIN)
-        holder = ttk.Frame(report, padding = 18)
-        holder.pack()
-        table = make_table(holder, ("Coach", "Hours", "Commission (RM)"), len(summary) + 1, (200, 100, 160))
-        table.tag_configure("total", font = FONT_BOLD)
+    def refresh_coach_table(self):
+        self.clear_table(self.coach_table)
+        for idx, r in enumerate(self._build_coach_summary_rows()):
+            tag = "even" if idx % 2 == 0 else "odd"
+            self.coach_table.insert(
+                "",
+                "end",
+                iid=f"coach_{r['id']}",
+                values=(
+                    r["id"],
+                    r["name"],
+                    r["sport"],
+                    f"{int(r['rate'] * 100)}%",
+                    r["sessions"],
+                    f"{r['hours']} hrs",
+                    money(r["fees"]),
+                    money(r["commission"]),
+                ),
+                tags=(tag,),
+            )
 
-        total_hours = 0
-        total_commission = 0
-        for coach, values in summary.items():
-            table.insert("", "end", values = (coach, values[0], f"{values[1]:.2f}"))
-            total_hours += values[0]
-            total_commission += values[1]
-        table.insert("", "end", tags = ("total",), values = ("TOTAL", total_hours, f"{total_commission:.2f}"))
-        ttk.Button(holder, text = "Close", style = "Primary.TButton", command = report.destroy).pack(pady = (12, 0))
+    def refresh(self):
+        coach_opts = [f"{c['id']} - {c['name']} ({c['sport']})" for c in self.store.data["coaches"]]
+        set_choices(self.coach_box, coach_opts)
 
-# In main.py :  from coaching import CoachingTab
-#               CoachingTab(self.notebook, self.store, self.refresh_all)
+        student_opts = ["Group (6 pax)", "Group (8 pax)", "Group (10 pax)"] + [m["name"] for m in self.store.data["members"]]
+        self.student_box["values"] = student_opts
+        if not self.student_var.get():
+            self.student_var.set(student_opts[0])
+
+        sessions = self.store.data["coaching_sessions"]
+        total_hours = sum(int(s["hours"]) for s in sessions)
+        total_fees = sum(float(s["fee"]) for s in sessions)
+        total_comm = sum(float(s["commission"]) for s in sessions)
+
+        self.kpi_sessions.config(text=str(len(sessions)))
+        self.kpi_hours.config(text=f"{total_hours} hrs")
+        self.kpi_fees.config(text=money(total_fees))
+        self.kpi_comm.config(text=money(total_comm))
+
+        self._update_commission_preview()
+        self.refresh_sessions_table()
+        self.refresh_coach_table()

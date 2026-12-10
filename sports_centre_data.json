@@ -1,5 +1,5 @@
 {
- "next_id": 10,
+ "next_id": 23,
  "members": [
   {
    "id": 1,
@@ -7,7 +7,7 @@
    "phone": "012-3456789",
    "dob": "2001-03-12",
    "plan": "Monthly",
-   "expires": "2026-12-30"
+   "expires": "2026-12-29"
   },
   {
    "id": 2,
@@ -15,7 +15,7 @@
    "phone": "013-2223344",
    "dob": "1995-07-30",
    "plan": "VIP",
-   "expires": "2027-06-28"
+   "expires": "2027-06-27"
   },
   {
    "id": 3,
@@ -23,7 +23,7 @@
    "phone": "016-7788990",
    "dob": "1988-01-05",
    "plan": "Annual",
-   "expires": "2027-03-10"
+   "expires": "2027-03-09"
   },
   {
    "id": 4,
@@ -32,13 +32,37 @@
    "dob": "2008-09-14",
    "plan": "Pay-As-You-Go",
    "expires": "-"
+  },
+  {
+   "id": 14,
+   "name": "312321321",
+   "phone": "123123213",
+   "dob": "2000-01-01",
+   "plan": "Monthly",
+   "expires": "2027-01-09"
+  },
+  {
+   "id": 22,
+   "name": "423432432423",
+   "phone": "32423432432423",
+   "dob": "2000-01-01",
+   "plan": "Monthly",
+   "expires": "2027-01-09"
+  },
+  {
+   "id": 23,
+   "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "phone": "01101101010",
+   "dob": "2000-01-01",
+   "plan": "Monthly",
+   "expires": "2027-01-09"
   }
  ],
  "bookings": [
   {
    "id": 1,
    "court": "B1",
-   "date": "2026-12-10",
+   "date": "2026-12-09",
    "start": 18,
    "hours": 2,
    "member": 1,
@@ -46,56 +70,288 @@
   },
   {
    "id": 2,
-   "court": "F1",
-   "date": "2026-12-10",
+   "court": "T1",
+   "date": "2026-12-09",
    "start": 20,
    "hours": 1,
    "member": 0,
    "paid": 80.0
+  },
+  {
+   "id": 12,
+   "court": "B1",
+   "date": "2026-12-14",
+   "start": 10,
+   "hours": 1,
+   "member": 1,
+   "paid": 18.0
+  },
+  {
+   "id": 13,
+   "court": "B3",
+   "date": "2026-12-14",
+   "start": 11,
+   "hours": 4,
+   "member": 2,
+   "paid": 60.0
+  },
+  {
+   "id": 16,
+   "court": "B2",
+   "date": "2026-12-10",
+   "start": 11,
+   "hours": 3,
+   "member": 1,
+   "paid": 54.0
+  },
+  {
+   "id": 19,
+   "court": "B3",
+   "date": "2026-12-10",
+   "start": 16,
+   "hours": 3,
+   "member": 14,
+   "paid": 54.0
+  },
+  {
+   "id": 20,
+   "court": "P1",
+   "date": "2026-12-10",
+   "start": 16,
+   "hours": 2,
+   "member": 14,
+   "paid": 27.0
+  },
+  {
+   "id": 21,
+   "court": "B1",
+   "date": "2026-12-10",
+   "start": 18,
+   "hours": 1,
+   "member": 0,
+   "paid": 20.0
   }
  ],
  "payments": [
   {
-   "date": "2026-12-10",
+   "date": "2026-12-09",
    "category": "Court Rental",
    "amount": 36.0,
    "reference": "Booking #1"
   },
   {
-   "date": "2026-12-10",
+   "date": "2026-12-09",
    "category": "Court Rental",
    "amount": 80.0,
    "reference": "Booking #2"
+  },
+  {
+   "date": "2026-12-09",
+   "category": "Court Rental",
+   "amount": 18.0,
+   "reference": "Booking #11"
+  },
+  {
+   "date": "2026-12-09",
+   "category": "Court Rental",
+   "amount": -18.0,
+   "reference": "Refund #11"
+  },
+  {
+   "date": "2026-12-09",
+   "category": "Court Rental",
+   "amount": 18.0,
+   "reference": "Booking #12"
+  },
+  {
+   "date": "2026-12-09",
+   "category": "Court Rental",
+   "amount": 60.0,
+   "reference": "Booking #13"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Coaching",
+   "amount": 160.0,
+   "reference": "Session #1 (Junior Badminton Clinic)"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Coaching",
+   "amount": 85.0,
+   "reference": "Session #2 (Private Swimming Lesson)"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Coaching",
+   "amount": 120.0,
+   "reference": "Session #3 (Evening Wellness Yoga)"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Membership",
+   "amount": 60.0,
+   "reference": "Member #14 (Monthly)"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 20.0,
+   "reference": "Booking #15"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": -20.0,
+   "reference": "Refund #15"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 72.0,
+   "reference": "Booking #16"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 180.0,
+   "reference": "Booking #17"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 135.0,
+   "reference": "Booking #18"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": -18.0,
+   "reference": "Booking #16 Partial Refund"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 54.0,
+   "reference": "Booking #19"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 40.5,
+   "reference": "Booking #20"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": -13.5,
+   "reference": "Booking #20 Partial Refund"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": 20.0,
+   "reference": "Booking #21"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": -180.0,
+   "reference": "Refund #17"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Court Rental",
+   "amount": -135.0,
+   "reference": "Refund #18"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Membership",
+   "amount": 60.0,
+   "reference": "Member #22 (Monthly)"
+  },
+  {
+   "date": "2026-12-10",
+   "category": "Membership",
+   "amount": 60.0,
+   "reference": "Member #23 (Monthly)"
   }
  ],
- "products": [
+ "matches": [],
+ "coaches": [
   {
    "id": 1,
-   "name": "Mineral Water",
-   "price": 2.0,
-   "stock": 50
+   "name": "Coach Chong Wei",
+   "sport": "Badminton",
+   "rate": 0.6,
+   "hourly_base": 80.0
   },
   {
    "id": 2,
-   "name": "Isotonic Drink",
-   "price": 4.0,
-   "stock": 40
+   "name": "Coach Sarah Lim",
+   "sport": "Swimming",
+   "rate": 0.55,
+   "hourly_base": 75.0
+  },
+  {
+   "id": 3,
+   "name": "Coach Priya Nair",
+   "sport": "Yoga",
+   "rate": 0.5,
+   "hourly_base": 65.0
+  },
+  {
+   "id": 4,
+   "name": "Coach Farhan Ali",
+   "sport": "Futsal",
+   "rate": 0.55,
+   "hourly_base": 90.0
+  },
+  {
+   "id": 5,
+   "name": "Coach Alex Tan",
+   "sport": "Tennis",
+   "rate": 0.6,
+   "hourly_base": 95.0
   }
  ],
- "players": [],
- "matches": [],
- "rankings": {
-  "Badminton": [],
-  "Tennis": [],
-  "Futsal": [],
-  "Swimming": [],
-  "Table Tennis": []
- },
- "base_rankings": {
-  "Badminton": [],
-  "Tennis": [],
-  "Futsal": [],
-  "Swimming": [],
-  "Table Tennis": []
- }
+ "coaching_sessions": [
+  {
+   "id": 1,
+   "title": "Junior Badminton Clinic",
+   "type": "Group Class",
+   "sport": "Badminton",
+   "coach_id": 1,
+   "date": "2026-12-10",
+   "hours": 2,
+   "fee": 160.0,
+   "commission": 104.0,
+   "student": "Group (8 pax)"
+  },
+  {
+   "id": 2,
+   "title": "Private Swimming Lesson",
+   "type": "Private Session",
+   "sport": "Swimming",
+   "coach_id": 2,
+   "date": "2026-12-10",
+   "hours": 1,
+   "fee": 85.0,
+   "commission": 46.75,
+   "student": "Aiman Hakim"
+  },
+  {
+   "id": 3,
+   "title": "Evening Wellness Yoga",
+   "type": "Group Class",
+   "sport": "Yoga",
+   "coach_id": 3,
+   "date": "2026-12-10",
+   "hours": 1,
+   "fee": 120.0,
+   "commission": 66.0,
+   "student": "Group (10 pax)"
+  }
+ ]
 }

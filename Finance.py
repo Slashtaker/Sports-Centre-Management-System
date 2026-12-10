@@ -1,587 +1,475 @@
-# Billing, Payments & Finance Module: generate daily revenue summaries
-# separating court rentals, coaching, retail sales, and membership fees.
-# YONG ZHENG HANG
-
+"""
+Module 5: Billing, Payments & Finance Module
+Description:
+    Generates daily revenue summaries separating Court Rentals, Coaching,
+    Retail Sales, and Membership fees. Includes a Retail POS checkout with
+    stock management, full payment record CRUD, and daily financial report export.
+"""
+import csv
 import tkinter as tk
-from datetime import date
-from tkinter import ttk
-
-from tkcalendar import DateEntry
+from datetime import date, timedelta
+from tkinter import filedialog, messagebox, ttk
 
 from Utils import (
     BORDER_GREY,
     CARD_WHITE,
-    FONT_BODY,
     FONT_BOLD,
+    FONT_SMALL,
     FONT_TITLE,
+    HEADER_BG,
     SKY_PRIMARY,
-    TEXT_MAIN,
+    TEXT_MUTED,
     Tab,
     make_table,
     money,
+    parse_id,
     set_choices,
 )
 
-# A tuple is used because these four categories never change while the app runs.
-CATEGORIES = ("Court Rental", "Coaching", "Retail", "Membership")
-# A set makes the "is this a known category?" check quick and clear.
-KNOWN_CATEGORIES = set(CATEGORIES)
-PAYMENT_METHODS = ("Cash", "Card", "E-wallet")
+PRODUCTS_FILE = "sports_centre_products.json"
+REVENUE_CATEGORIES = ("Court Rental", "Coaching", "Retail Sales", "Membership")
+
+DEFAULT_PRODUCTS = [
+    {"id": 1, "name": "Mineral Water (500ml)", "price": 2.50, "stock": 60},
+    {"id": 2, "name": "Isotonic Sports Drink", "price": 4.50, "stock": 45},
+    {"id": 3, "name": "Shuttlecock Tube (12pcs)", "price": 68.00, "stock": 20},
+    {"id": 4, "name": "Tennis Ball Can (3pcs)", "price": 26.00, "stock": 25},
+    {"id": 5, "name": "Microfiber Towel Rental", "price": 5.00, "stock": 30},
+]
 
 
-# ------------------------------------------------------------------ helper functions
-
-
-def is_valid_date(text):
-    """Return True only when text is a real date written as YYYY-MM-DD."""
-    try:
-        date.fromisoformat(text)
-        return True
-    except (ValueError, TypeError):
-        return False
-
-
-def parse_choice(text):
-    """Get the leading id from "1 - Mineral Water (RM 2.00, 50 left)".
-
-    String processing: split at " - ", remove stray spaces, then convert.
-    Returns None instead of crashing when the text has no number at the front.
-    """
-    try:
-        return int(text.split(" - ")[0].strip())
-    except (ValueError, AttributeError):
-        return None
-
-
-def find_product(products, product_id):
-    """Linear search for a product dictionary; return None when not found.
-
-    A while loop walks through the list one index at a time.
-    """
-    index = 0
-    while index < len(products):
-        if products[index]["id"] == product_id:
-            return products[index]
-        index += 1
-    return None
+def classify_amount_status(amount):
+    """Classify a transaction amount into a human-readable billing status via match-case."""
+    amt = float(amount)
+    match amt:
+        case x if x > 0:
+            return "Paid"
+        case x if x < 0:
+            return "Refund"
+        case _:
+            return "Zero"
 
 
 class FinanceTab(Tab):
-    """Billing tab built on the shared Tab base class.
-
-    Inherits the frame/store/callback, the tab title helper and the shared
-    table and pop-up helpers; overrides refresh() for billing data.
-    """
+    """Billing, Retail POS, Payments Ledger & Daily Revenue Summary tab."""
 
     def __init__(self, notebook, store, on_refresh):
+        self.__products_file = PRODUCTS_FILE
+        self.__products_data = self._load_products(store)
+        self.__editing_tx_index = None
+
+        self.summary_date_var = tk.StringVar(value=store.today)
+        self.view_mode_var = tk.StringVar(value="Selected Date")
+        self.cat_filter_var = tk.StringVar(value="All Categories")
+        self.search_ref_var = tk.StringVar()
+
+        # Retail POS variables
+        self.pos_product_var = tk.StringVar()
+        self.pos_qty_var = tk.StringVar(value="1")
+
+        # Manual Payment / Billing CRUD variables
+        self.tx_date_var = tk.StringVar(value=store.today)
+        self.tx_cat_var = tk.StringVar(value="Retail Sales")
+        self.tx_amount_var = tk.StringVar(value="10.00")
+        self.tx_ref_var = tk.StringVar(value="")
+
         super().__init__(notebook, store, on_refresh, title="  Billing & Finance")
-
-        # Encapsulation: the cart is private and is only changed through methods.
-        self.__cart = []  # each item is a (product id, quantity) tuple
-
-        self.product = None
-        self.product_price = 0.0
-        self.qty_var = tk.StringVar(value="1")
-        self.report_date = tk.StringVar(value=store.today)
-        self.products = []
-        self.category_labels = {}
-
-        self.ensure_data_keys()
         self.build_ui()
 
     @property
-    def cart(self):
-        """Read-only copy of the cart, so outside code cannot edit it directly."""
-        return list(self.__cart)
+    def editing_tx_index(self):
+        """Return index of transaction currently being edited, or None in create mode."""
+        return self.__editing_tx_index
 
-    # ------------------------------------------------------------------ setup
+    @editing_tx_index.setter
+    def editing_tx_index(self, value):
+        self.__editing_tx_index = value
+        if hasattr(self, "tx_save_btn"):
+            self.tx_save_btn.config(text="Record Entry" if value is None else f"Update Tx #{value + 1}")
 
-    def ensure_data_keys(self):
-        """Add the keys this module needs if another module has not made them yet."""
-        data = self.store.data
-        # All demo data now lives in make_demo_data() / sports_centre_data.json.
-        # These two keys only need to exist for older JSON files.
-        if "products" not in data:
-            data["products"] = []
-        if "payments" not in data:
-            data["payments"] = []
+    def _load_products(self, store):
+        """Load retail inventory from dedicated JSON file with safe defaults."""
+        loaded = store.load(self.__products_file)
+        products = loaded.get("products") if isinstance(loaded, dict) else None
+        if not products or len(products) < 3:
+            data = {"products": [dict(p) for p in DEFAULT_PRODUCTS]}
+            store.save(self.__products_file, data)
+            return data
+        return loaded
+
+    def _save_products(self):
+        """Persist updated retail inventory counts back to JSON."""
+        self.store.save(self.__products_file, self.__products_data)
 
     def build_ui(self):
-        ttk.Label(self.frame, text="Billing, Payments & Finance", font=FONT_TITLE).pack(
-            anchor="w", pady=(0, 10)
-        )
+        """Construct the Billing, Payments & Daily Revenue Summary UI."""
+        # Top Header & Daily Date Navigation Bar
+        header = ttk.Frame(self.frame)
+        header.pack(fill="x", pady=(0, 8))
+        ttk.Label(header, text="Billing, Payments & Daily Revenue Summary", font=FONT_TITLE).pack(side="left")
 
-        # A small notebook keeps the two jobs of this module tidy and easy to find.
-        inner = ttk.Notebook(self.frame)
-        inner.pack(fill="both", expand=True)
+        date_ctrl = ttk.Frame(header)
+        date_ctrl.pack(side="right")
+        ttk.Label(date_ctrl, text="Report Date:", font=FONT_BOLD).pack(side="left", padx=(0, 4))
+        ttk.Button(date_ctrl, text="<", style="Ghost.TButton", width=3, command=lambda: self.shift_date(-1)).pack(side="left", padx=2)
+        date_entry = ttk.Entry(date_ctrl, textvariable=self.summary_date_var, width=11)
+        date_entry.pack(side="left", padx=2)
+        date_entry.bind("<Return>", lambda _e: self.refresh())
+        ttk.Button(date_ctrl, text=">", style="Ghost.TButton", width=3, command=lambda: self.shift_date(1)).pack(side="left", padx=2)
+        ttk.Button(date_ctrl, text="Today", style="Secondary.TButton", command=self.jump_today).pack(side="left", padx=(4, 8))
 
-        pos_page = ttk.Frame(inner, padding=12)
-        summary_page = ttk.Frame(inner, padding=12)
-        inner.add(pos_page, text="Retail point of sale")
-        inner.add(summary_page, text="Daily revenue summary")
-
-        self.build_pos(pos_page)
-        self.build_summary(summary_page)
-
-    def build_pos(self, parent):
-        """Widgets for adding products to a cart and charging the customer."""
-        ttk.Label(
-            parent,
-            text="Choose a product, set the quantity, then add it to the cart.",
-            style="Muted.TLabel",
-        ).pack(anchor="w", pady=(0, 8))
-
-        form = ttk.LabelFrame(parent, text="Retail sale", padding=10)
-        form.pack(fill="x", pady=(0, 8))
-        ttk.Label(form, text="Product", style="Card.TLabel").grid(
-            row=0, column=0, sticky="w", padx=6
-        )
-        ttk.Label(form, text="Quantity", style="Card.TLabel").grid(
-            row=0, column=1, sticky="w", padx=6
-        )
-
-        self.product_dropbox = self.add_dropbox(form, [], 0, 1)
-        ttk.Entry(form, textvariable=self.qty_var, width=6).grid(
-            row=1, column=1, padx=6
-        )
-        ttk.Button(
-            form,
-            text="Add to cart",
-            style="Primary.TButton",
-            command=self.on_add_product,
-        ).grid(row=1, column=2, padx=6)
-
-        self.price_label = ttk.Label(
-            form,
-            text="Price: " + money(0),
-            style="Card.TLabel",
-            font=FONT_BOLD,
-            foreground=SKY_PRIMARY,
-        )
-        self.price_label.grid(row=1, column=3, sticky="w", padx=14)
-
-        cart_head = ttk.Frame(parent)
-        cart_head.pack(fill="x", pady=(4, 3))
-        ttk.Label(cart_head, text="Cart", font=FONT_BOLD).pack(side="left")
-        ttk.Button(
-            cart_head,
-            text="Remove selected item",
-            style="Danger.TButton",
-            command=self.remove_from_cart,
-        ).pack(side="right")
-
-        self.cart_table = make_table(
-            parent, ("Item", "Qty", "Amount"), 6, [250, 80, 130]
-        )
-        self.product_price_total = ttk.Label(
-            parent,
-            text="Total: " + money(0),
-            font=("Segoe UI", 12, "bold"),
-            foreground=SKY_PRIMARY,
-        )
-        self.product_price_total.pack(anchor="w", pady=(6, 6))
-
-        checkout = ttk.LabelFrame(parent, text="Checkout", padding=10)
-        checkout.pack(fill="x", pady=(4, 0))
-        ttk.Label(checkout, text="Customer", style="Card.TLabel").grid(
-            row=0, column=0, sticky="w", padx=6
-        )
-        ttk.Label(checkout, text="Payment method", style="Card.TLabel").grid(
-            row=0, column=1, sticky="w", padx=6
-        )
-
-        self.customer_box = ttk.Combobox(
-            checkout, values=[], state="readonly", width=26
-        )
-        self.customer_box.grid(row=1, column=0, padx=6)
-        self.method_box = ttk.Combobox(
-            checkout, values=PAYMENT_METHODS, state="readonly", width=12
-        )
-        self.method_box.grid(row=1, column=1, padx=6)
-        self.method_box.current(0)
-        ttk.Button(
-            checkout,
-            text="Charge and show receipt",
-            style="Primary.TButton",
-            command=self.checkout,
-        ).grid(row=1, column=2, padx=12)
-
-    def build_summary(self, parent):
-        """Widgets for the daily revenue summary and its text report."""
-        ttk.Label(
-            parent,
-            text="Pick a date to see where that day's money came from.",
-            style="Muted.TLabel",
-        ).pack(anchor="w", pady=(0, 8))
-
-        top = ttk.Frame(parent)
-        top.pack(fill="x", pady=(0, 8))
-        ttk.Label(top, text="Date (YYYY-MM-DD):").pack(side="left")
-        self.report_date_entry = DateEntry(
-            top,
-            textvariable=self.report_date,
-            width=13,
-            date_pattern="yyyy-mm-dd",
+        mode_box = ttk.Combobox(
+            date_ctrl,
+            textvariable=self.view_mode_var,
+            values=["Selected Date", "All Dates"],
             state="readonly",
-            background=SKY_PRIMARY,
-            foreground="white",
-            borderwidth=1,
+            width=13,
         )
-        self.report_date_entry.set_date(date.fromisoformat(self.store.today))
-        self.report_date_entry.pack(side="left", padx=6)
-        self.report_date_entry.bind(
-            "<<DateEntrySelected>>", lambda _e: self.on_show_summary()
+        mode_box.pack(side="left")
+        mode_box.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
+
+        # 5 Revenue Summary KPI Cards (4 Required Categories + Grand Total)
+        kpi_row = ttk.Frame(self.frame)
+        kpi_row.pack(fill="x", pady=(0, 10))
+        for i in range(5):
+            kpi_row.columnconfigure(i, weight=1, uniform="fkpi")
+
+        self.kpi_court = self._kpi_card(kpi_row, 0, "COURT RENTAL", "RM 0.00", "0 tx", SKY_PRIMARY, (0, 5))
+        self.kpi_coach = self._kpi_card(kpi_row, 1, "COACHING", "RM 0.00", "0 tx", "#8B5CF6", (5, 5))
+        self.kpi_retail = self._kpi_card(kpi_row, 2, "RETAIL SALES", "RM 0.00", "0 tx", "#F59E0B", (5, 5))
+        self.kpi_member = self._kpi_card(kpi_row, 3, "MEMBERSHIP", "RM 0.00", "0 tx", "#10B981", (5, 5))
+        self.kpi_total = self._kpi_card(kpi_row, 4, "NET TOTAL REVENUE", "RM 0.00", "Combined", HEADER_BG, (5, 0))
+
+        # Two-Column Operations Row: Retail POS (Left) + Payment CRUD Form (Right)
+        ops_row = ttk.Frame(self.frame)
+        ops_row.pack(fill="x", pady=4)
+        ops_row.columnconfigure(0, weight=1)
+        ops_row.columnconfigure(1, weight=1)
+
+        # Left Card: Retail Point-of-Sale
+        pos_card = ttk.LabelFrame(ops_row, text="Retail Point-of-Sale (POS)", padding=10)
+        pos_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+
+        ttk.Label(pos_card, text="Product Item", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", padx=4)
+        self.pos_box = ttk.Combobox(pos_card, textvariable=self.pos_product_var, state="readonly", width=30)
+        self.pos_box.grid(row=1, column=0, padx=4, pady=(3, 6))
+        self.pos_box.bind("<<ComboboxSelected>>", lambda _e: self._update_pos_preview())
+
+        ttk.Label(pos_card, text="Qty", style="CardBold.TLabel").grid(row=0, column=1, sticky="w", padx=4)
+        qty_entry = ttk.Entry(pos_card, textvariable=self.pos_qty_var, width=6)
+        qty_entry.grid(row=1, column=1, padx=4, pady=(3, 6))
+        self.pos_qty_var.trace_add("write", lambda *_a: self._update_pos_preview())
+
+        self.pos_total_lbl = ttk.Label(pos_card, text="Subtotal: RM 0.00", style="Card.TLabel", font=FONT_BOLD, foreground=SKY_PRIMARY)
+        self.pos_total_lbl.grid(row=2, column=0, sticky="w", padx=4)
+
+        pos_btns = tk.Frame(pos_card, bg=CARD_WHITE)
+        pos_btns.grid(row=2, column=1, columnspan=2, sticky="e", padx=4)
+        ttk.Button(pos_btns, text="Checkout Sale", style="Primary.TButton", command=self.record_retail_sale).pack(side="left", padx=(0, 4))
+        ttk.Button(pos_btns, text="+10 Stock", style="Secondary.TButton", command=self.restock_selected_product).pack(side="left")
+
+        # Right Card: Billing / Payment Entry & Edit
+        tx_card = ttk.LabelFrame(ops_row, text="Billing & Payment Record (Create / Edit)", padding=10)
+        tx_card.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+
+        ttk.Label(tx_card, text="Category", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", padx=4)
+        ttk.Combobox(tx_card, textvariable=self.tx_cat_var, values=list(REVENUE_CATEGORIES), state="readonly", width=14).grid(
+            row=1, column=0, padx=4, pady=(3, 6)
         )
-        ttk.Button(
-            top,
-            text="Show summary",
-            style="Primary.TButton",
-            command=self.on_show_summary,
-        ).pack(side="left")
 
-        box = ttk.LabelFrame(parent, text="Revenue by category", padding=10)
-        box.pack(fill="x", pady=(0, 8))
-        for row, category in enumerate(CATEGORIES):
-            ttk.Label(box, text=category, width=18).grid(
-                row=row, column=0, sticky="w", padx=6
-            )
-            label = ttk.Label(
-                box, text=money(0), font=FONT_BOLD, foreground=SKY_PRIMARY
-            )
-            label.grid(row=row, column=1, sticky="w", padx=6)
-            # A dictionary lets us update a label just by knowing its category.
-            self.category_labels[category] = label
+        ttk.Label(tx_card, text="Amount (RM)", style="CardBold.TLabel").grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Entry(tx_card, textvariable=self.tx_amount_var, width=10).grid(row=1, column=1, padx=4, pady=(3, 6))
 
-        self.booking_label = ttk.Label(
-            box, text="Court rental from bookings: " + money(0), style="Muted.TLabel"
+        ttk.Label(tx_card, text="Reference / Note", style="CardBold.TLabel").grid(row=0, column=2, sticky="w", padx=4)
+        ttk.Entry(tx_card, textvariable=self.tx_ref_var, width=22).grid(row=1, column=2, padx=4, pady=(3, 6))
+
+        ttk.Label(tx_card, text="Date:", style="CardBold.TLabel").grid(row=2, column=0, sticky="w", padx=4)
+        ttk.Entry(tx_card, textvariable=self.tx_date_var, width=12).grid(row=2, column=1, sticky="w", padx=4)
+
+        tx_btns = tk.Frame(tx_card, bg=CARD_WHITE)
+        tx_btns.grid(row=2, column=2, sticky="e", padx=4)
+        self.tx_save_btn = ttk.Button(tx_btns, text="Record Entry", style="Primary.TButton", command=self.save_transaction)
+        self.tx_save_btn.pack(side="left", padx=(0, 4))
+        ttk.Button(tx_btns, text="Reset", style="Ghost.TButton", command=self.reset_tx_form).pack(side="left")
+
+        # Ledger Filter & Action Bar
+        lbar = ttk.Frame(self.frame)
+        lbar.pack(fill="x", pady=(12, 5))
+        self.ledger_title = ttk.Label(lbar, text="Payment Transactions Ledger", font=FONT_BOLD)
+        self.ledger_title.pack(side="left")
+
+        ttk.Label(lbar, text="Search Ref:", font=FONT_BOLD).pack(side="left", padx=(14, 4))
+        ttk.Entry(lbar, textvariable=self.search_ref_var, width=16).pack(side="left")
+        self.search_ref_var.trace_add("write", lambda *_a: self.refresh_ledger())
+
+        ttk.Label(lbar, text="Category:", font=FONT_BOLD).pack(side="left", padx=(8, 4))
+        cf = ttk.Combobox(lbar, textvariable=self.cat_filter_var, values=["All Categories"] + list(REVENUE_CATEGORIES), state="readonly", width=15)
+        cf.pack(side="left")
+        cf.bind("<<ComboboxSelected>>", lambda _e: self.refresh_ledger())
+
+        ttk.Button(lbar, text="Delete Entry", style="Danger.TButton", command=self.delete_transaction).pack(side="right")
+        ttk.Button(lbar, text="Edit Selected", style="Secondary.TButton", command=self.edit_selected_tx).pack(side="right", padx=(0, 6))
+        ttk.Button(lbar, text="Export Daily Summary", style="Ghost.TButton", command=self.export_daily_summary).pack(side="right", padx=(0, 6))
+
+        self.ledger_table = make_table(
+            self.frame,
+            ("Tx #", "Date", "Category", "Reference", "Amount", "Status"),
+            9,
+            [70, 115, 150, 340, 140, 110],
         )
-        self.booking_label.grid(
-            row=len(CATEGORIES), column=0, columnspan=2, sticky="w", padx=6, pady=(6, 0)
-        )
-        self.grand_label = ttk.Label(
-            box, text="", font=FONT_TITLE, foreground=SKY_PRIMARY
-        )
-        self.grand_label.grid(
-            row=len(CATEGORIES) + 1,
-            column=0,
-            columnspan=2,
-            sticky="w",
-            padx=6,
-            pady=(6, 0),
-        )
+        self.ledger_table.bind("<Double-1>", lambda _e: self.edit_selected_tx())
 
-        ttk.Label(parent, text="Payments recorded on this date", font=FONT_BOLD).pack(
-            anchor="w", pady=(4, 3)
-        )
-        self.payment_table = make_table(
-            parent, ("Date", "Category", "Reference", "Amount"), 6, [110, 130, 300, 110]
-        )
+    def _kpi_card(self, parent, col, title, val, sub, accent, padx):
+        outer = tk.Frame(parent, bg=CARD_WHITE, highlightbackground=BORDER_GREY, highlightthickness=1)
+        outer.grid(row=0, column=col, sticky="nsew", padx=padx)
+        tk.Frame(outer, bg=accent, width=4).pack(side="left", fill="y")
+        body = tk.Frame(outer, bg=CARD_WHITE, padx=10, pady=7)
+        body.pack(side="left", fill="both", expand=True)
+        tk.Label(body, text=title, bg=CARD_WHITE, fg=TEXT_MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        v_lbl = tk.Label(body, text=val, bg=CARD_WHITE, fg=HEADER_BG, font=("Segoe UI", 14, "bold"))
+        v_lbl.pack(anchor="w")
+        s_lbl = tk.Label(body, text=sub, bg=CARD_WHITE, fg=TEXT_MUTED, font=FONT_SMALL)
+        s_lbl.pack(anchor="w")
+        return v_lbl, s_lbl
 
-        report_bar = ttk.Frame(parent)
-        report_bar.pack(fill="x", pady=(8, 4))
-        ttk.Label(report_bar, text="Text report:").pack(side="left")
-        ttk.Button(
-            report_bar, text="Export report (.txt)", command=self.export_report
-        ).pack(side="left", padx=8)
-        ttk.Button(
-            report_bar, text="Load report (.txt)", command=self.load_report
-        ).pack(side="left")
+    def shift_date(self, delta_days):
+        try:
+            cur = date.fromisoformat(self.summary_date_var.get().strip())
+        except ValueError:
+            cur = date.fromisoformat(self.store.today)
+        self.summary_date_var.set(str(cur + timedelta(days=delta_days)))
+        self.view_mode_var.set("Selected Date")
+        self.refresh()
 
-        preview_box = ttk.Frame(parent)
-        preview_box.pack(fill="x")
-        self.report_preview = tk.Text(
-            preview_box,
-            height=5,
-            wrap="word",
-            bg=CARD_WHITE,
-            fg=TEXT_MAIN,
-            font=FONT_BODY,
-            highlightbackground=BORDER_GREY,
-            highlightthickness=1,
-        )
-        self.report_preview.pack(side="left", fill="x", expand=True)
-        scroll = ttk.Scrollbar(
-            preview_box, orient="vertical", command=self.report_preview.yview
-        )
-        scroll.pack(side="right", fill="y")
-        self.report_preview.configure(yscrollcommand=scroll.set)
+    def jump_today(self):
+        self.summary_date_var.set(self.store.today)
+        self.view_mode_var.set("Selected Date")
+        self.refresh()
 
-    def add_dropbox(self, parent, values: list[str], col, row) -> ttk.Combobox:
-        """Make a read-only product dropdown and react when the choice changes."""
-        dropbox = ttk.Combobox(parent, values=values, state="readonly", width=40)
-        dropbox.grid(column=col, row=row, sticky="w", padx=6)
-        dropbox.bind("<<ComboboxSelected>>", self.on_dropbox_select)
-        return dropbox
+    def _find_product(self, pid):
+        for p in self.__products_data["products"]:
+            if p["id"] == pid:
+                return p
+        return None
 
-    # ------------------------------------------------------------------ point of sale
-
-    def product_choices(self):
-        """Turn product dictionaries into readable dropdown strings."""
-        choices = []
-        for product in self.products:
-            choices.append(
-                f"{product['id']} - {product['name']} "
-                f"({money(product['price'])}, {product['stock']} left)"
-            )
-        return choices
-
-    def find_selected_product(self):
-        """Find the product shown in the dropdown, or None if it is invalid."""
-        product_id = parse_choice(self.product_dropbox.get())
-        if product_id is None:
-            return None
-        return find_product(self.products, product_id)
-
-    def on_dropbox_select(self, event=None):
-        """Show the unit price of the product the user picked."""
-        product = self.find_selected_product()
-        if product is None:
+    def _update_pos_preview(self):
+        prod = self._find_product(parse_id(self.pos_product_var.get()))
+        if not prod:
+            self.pos_total_lbl.config(text="Subtotal: RM 0.00")
             return
-        self.product = product
-        self.product_price = product["price"]
-        self.price_label.config(text="Price: " + money(self.product_price))
+        try:
+            qty = int(self.pos_qty_var.get().strip())
+            sub = max(0, qty) * float(prod["price"])
+            self.pos_total_lbl.config(text=f"Subtotal: {money(sub)}  |  In Stock: {prod['stock']}")
+        except ValueError:
+            self.pos_total_lbl.config(text=f"Enter valid quantity  |  In Stock: {prod['stock']}")
 
-    def on_add_product(self):
-        """Validate the quantity and stock, then add one line to the cart."""
-        product = self.find_selected_product()
-        if product is None:
-            return self.show_warning("Choose a product from the list first.")
+    def record_retail_sale(self):
+        prod = self._find_product(parse_id(self.pos_product_var.get()))
+        if not prod:
+            return self.show_warning("Please select a retail product.")
+        try:
+            qty = int(self.pos_qty_var.get().strip())
+        except ValueError:
+            return self.show_warning("Quantity must be a positive whole number.")
+        if qty <= 0:
+            return self.show_warning("Quantity must be at least 1.")
+        if qty > prod["stock"]:
+            return self.show_warning(f"Insufficient stock for {prod['name']} (Available: {prod['stock']}).")
+
+        total = round(float(prod["price"]) * qty, 2)
+        prod["stock"] -= qty
+        self._save_products()
+
+        self.store.add_payment("Retail Sales", total, f"POS: {qty}x {prod['name']}")
+        self.pos_qty_var.set("1")
+        self.show_info("Retail Sale Recorded", f"Sold {qty}x {prod['name']}\nTotal Paid: {money(total)}")
+        self.on_refresh()
+
+    def restock_selected_product(self):
+        prod = self._find_product(parse_id(self.pos_product_var.get()))
+        if not prod:
+            return self.show_warning("Select a product to restock.")
+        prod["stock"] += 10
+        self._save_products()
+        self.show_info("Restocked", f"Added +10 stock to {prod['name']} (New stock: {prod['stock']}).")
+        self.refresh()
+
+    def reset_tx_form(self):
+        self.editing_tx_index = None
+        self.tx_date_var.set(self.store.today)
+        self.tx_cat_var.set("Retail Sales")
+        self.tx_amount_var.set("10.00")
+        self.tx_ref_var.set("")
+
+    def edit_selected_tx(self):
+        sel = self.ledger_table.selection()
+        if not sel:
+            return self.show_warning("Select a transaction row first.")
+        idx = int(sel[0])
+        if 0 <= idx < len(self.store.data["payments"]):
+            tx = self.store.data["payments"][idx]
+            self.editing_tx_index = idx
+            self.tx_date_var.set(tx.get("date", self.store.today))
+            self.tx_cat_var.set(tx.get("category", "Retail Sales"))
+            self.tx_amount_var.set(f"{float(tx.get('amount', 0.0)):.2f}")
+            self.tx_ref_var.set(tx.get("reference", ""))
+
+    def save_transaction(self):
+        day = self.tx_date_var.get().strip()
+        cat = self.tx_cat_var.get()
+        ref = self.tx_ref_var.get().strip()
 
         try:
-            quantity = int(self.qty_var.get())
+            date.fromisoformat(day)
         except ValueError:
-            return self.show_warning("Quantity must be a whole number.")
-        if quantity < 1:
-            return self.show_warning("Quantity must be at least 1.")
+            return self.show_warning("Transaction date must use YYYY-MM-DD format.")
+        try:
+            amt = round(float(self.tx_amount_var.get().strip()), 2)
+        except ValueError:
+            return self.show_warning("Amount must be a valid number (negative allowed for refunds).")
+        if not ref:
+            return self.show_warning("Please enter a reference or description.")
 
-        # A set collects the ids already in the cart for a quick duplicate check.
-        cart_ids = set()
-        for item in self.__cart:
-            cart_ids.add(item[0])
-        if product["id"] in cart_ids:
-            return self.show_warning("That product is already in the cart. Remove it first.")
-        if quantity > product["stock"]:
-            return self.show_warning("Not enough " + product["name"] + " in stock.")
+        if self.editing_tx_index is not None:
+            tx = self.store.data["payments"][self.editing_tx_index]
+            tx["date"] = day
+            tx["category"] = cat
+            tx["amount"] = amt
+            tx["reference"] = ref
+            self.reset_tx_form()
+            self.show_info("Updated", "Transaction record updated.")
+        else:
+            self.store.data["payments"].append({
+                "date": day,
+                "category": cat,
+                "amount": amt,
+                "reference": ref,
+            })
+            self.reset_tx_form()
+            self.show_info("Recorded", f"Logged {cat} entry ({money(amt)}).")
 
-        self.__cart.append((product["id"], quantity))
-        self.refresh_cart()
+        self.on_refresh()
 
-    def remove_from_cart(self):
-        """Remove the highlighted cart line completely."""
-        selected = self.cart_table.selection()
-        if not selected:
-            return self.show_warning("Select an item in the cart first.")
+    def delete_transaction(self):
+        sel = self.ledger_table.selection()
+        if not sel:
+            return self.show_warning("Select a transaction row to delete.")
+        idx = int(sel[0])
+        if 0 <= idx < len(self.store.data["payments"]):
+            tx = self.store.data["payments"][idx]
+            if messagebox.askyesno("Delete Entry", f"Delete transaction #{idx + 1} ({tx['reference']} | {money(tx['amount'])})?"):
+                self.store.data["payments"].pop(idx)
+                if self.editing_tx_index == idx:
+                    self.reset_tx_form()
+                self.on_refresh()
 
-        product_id = parse_choice(selected[0])
-        index = 0
-        while index < len(self.__cart):  # while loop: search by position
-            if self.__cart[index][0] == product_id:
-                del self.__cart[index]
-                break
-            index += 1
-        self.refresh_cart()
+    def _compute_category_totals(self):
+        """Calculate category revenue totals and transaction counts for active date scope."""
+        totals = {cat: 0.0 for cat in REVENUE_CATEGORIES}
+        counts = {cat: 0 for cat in REVENUE_CATEGORIES}
+        target_day = self.summary_date_var.get().strip()
+        filter_by_date = self.view_mode_var.get() == "Selected Date"
 
-    def checkout(self):
-        """Charge the cart, update stock, show a receipt and save a Retail payment."""
-        if not self.cart:
-            return self.show_warning("Add at least one product first.")
+        payments = self.store.data["payments"]
+        i = 0
+        while i < len(payments):
+            tx = payments[i]
+            if not filter_by_date or tx.get("date") == target_day:
+                cat = tx.get("category", "Retail Sales")
+                if cat in totals:
+                    totals[cat] += float(tx.get("amount", 0.0))
+                    counts[cat] += 1
+            i += 1
+        return totals, counts
 
-        # A match statement keeps the payment-method choices readable.
-        method = self.method_box.get()
-        match method:
-            case "Cash":
-                note = "cash"
-            case "Card":
-                note = "card"
-            case "E-wallet":
-                note = "e-wallet"
-            case _:
-                return self.show_warning("Choose Cash, Card or E-wallet.")
+    def export_daily_summary(self):
+        """Export the categorized daily revenue summary and matching ledger rows to CSV."""
+        scope_label = self.summary_date_var.get().strip() if self.view_mode_var.get() == "Selected Date" else "all_dates"
+        totals, counts = self._compute_category_totals()
+        grand_total = sum(totals.values())
 
-        customer_id = parse_choice(self.customer_box.get())
-        customer_name = self.store.member_name(
-            customer_id if customer_id is not None else 0
+        filepath = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"revenue_summary_{scope_label}.csv",
+            title="Export Daily Revenue Summary",
         )
+        if not filepath:
+            return
+        try:
+            with open(filepath, "w", newline="", encoding="utf-8") as file:
+                writer = csv.writer(file)
+                writer.writerow(["Sports Centre Daily Revenue Summary", scope_label])
+                writer.writerow([])
+                writer.writerow(["Revenue Category", "Transactions", "Net Revenue (RM)"])
+                for cat in REVENUE_CATEGORIES:
+                    writer.writerow([cat, counts[cat], f"{totals[cat]:.2f}"])
+                writer.writerow(["GRAND TOTAL", sum(counts.values()), f"{grand_total:.2f}"])
+            self.show_info("Summary Exported", f"Daily revenue summary saved to:\n{filepath}")
+        except OSError as exc:
+            self.show_warning(f"Unable to save summary file:\n{exc}")
 
-        total = 0.0
-        lines = []
-        for product_id, quantity in self.__cart:
-            product = find_product(self.products, product_id)
-            if product is None:
+    def refresh_ledger(self):
+        self.clear_table(self.ledger_table)
+        target_day = self.summary_date_var.get().strip()
+        filter_by_date = self.view_mode_var.get() == "Selected Date"
+        cfilter = self.cat_filter_var.get()
+        kw = self.search_ref_var.get().strip().lower()
+
+        shown = 0
+        for idx in range(len(self.store.data["payments"]) - 1, -1, -1):
+            tx = self.store.data["payments"][idx]
+            if filter_by_date and tx.get("date") != target_day:
                 continue
-            amount = product["price"] * quantity
-            total += amount
-            product["stock"] -= quantity
-            lines.append(f"{product['name']} x {quantity}   {money(amount)}")
-
-        if not lines:
-            return self.show_warning("The products in the cart are no longer available.")
-        self.store.add_payment("Retail", total, f"POS sale - {customer_name} ({note})")
-        self.__cart.clear()
-
-        receipt = [
-            "SPORTS CENTRE - RETAIL RECEIPT",
-            self.store.today,
-            f"Customer: {customer_name}",
-            f"Payment: {method}",
-            "-" * 32,
-        ]
-        receipt.extend(lines)
-        receipt.extend(["-" * 32, "TOTAL: " + money(total), "Thank you!"])
-        self.show_info("Receipt", "\n".join(receipt))
-        self.on_refresh()  # saves the data and refreshes every tab
-
-    def refresh_cart(self):
-        """Rebuild the product dropdown, cart table and running total."""
-        self.products = self.store.data["products"]
-        choices = self.product_choices()
-        if not choices:
-            choices = ["No products available"]
-        set_choices(self.product_dropbox, choices)
-        self.on_dropbox_select()
-
-        self.clear_table(self.cart_table)
-
-        total = 0.0
-        for index, item in enumerate(self.__cart):
-            product = find_product(self.products, item[0])
-            if product is None:
+            if cfilter != "All Categories" and tx.get("category") != cfilter:
                 continue
-            amount = product["price"] * item[1]
-            total += amount
-            tag = "even" if index % 2 == 0 else "odd"
-            self.cart_table.insert(
+            if kw and kw not in str(tx.get("reference", "")).lower():
+                continue
+
+            tag = "even" if shown % 2 == 0 else "odd"
+            status = classify_amount_status(tx.get("amount", 0.0))
+            self.ledger_table.insert(
                 "",
                 "end",
-                iid=str(item[0]),
-                values=(product["name"], item[1], money(amount)),
+                iid=str(idx),
+                values=(
+                    idx + 1,
+                    tx.get("date", "-"),
+                    tx.get("category", "-"),
+                    tx.get("reference", "-"),
+                    money(tx.get("amount", 0.0)),
+                    status,
+                ),
                 tags=(tag,),
             )
+            shown += 1
 
-        self.product_price_total.config(text="Total: " + money(total))
-        set_choices(self.customer_box, self.store.member_choices())
-
-    # ------------------------------------------------------------------ revenue summary
-
-    def get_total_booking(self, day=None):
-        """Sum booking payments (all dates, or one date when given)."""
-        total = 0.0
-        for booking in self.store.data["bookings"]:
-            if day is None or booking["date"] == day:
-                total += booking["paid"]
-        return total
-
-    def summarise(self, day):
-        """Return (category totals, payment rows) for one day.
-
-        totals is a dictionary; each row of the result is a tuple.
-        Unknown categories are grouped under "Other" so no money is lost.
-        """
-        totals = {}
-        for category in CATEGORIES:
-            totals[category] = 0.0
-        totals["Other"] = 0.0
-
-        rows = []
-        for payment in self.store.data["payments"]:
-            if payment["date"] != day:
-                continue
-            category = payment["category"]
-            # Older records used "Membership Fee"; treat it as "Membership".
-            aliases = {"Membership Fee": "Membership", "Retail Sales": "Retail"}
-            key = aliases.get(category, category)
-            if key not in KNOWN_CATEGORIES:
-                key = "Other"
-            totals[key] += payment["amount"]
-            rows.append(
-                (payment["date"], category, payment["reference"], payment["amount"])
-            )
-        return totals, rows
-
-    def on_show_summary(self):
-        """Only the button warns about a bad date; background refreshes stay quiet."""
-        if not is_valid_date(self.report_date.get().strip()):
-            return self.show_warning("Enter the date as YYYY-MM-DD.")
-        self.refresh_summary()
-
-
-    def refresh_summary(self):
-        """Fill in the four category totals, the grand total and the payment table."""
-        day = self.report_date.get().strip()
-
-        self.clear_table(self.payment_table)
-
-        if not is_valid_date(day):
-            for category in CATEGORIES:
-                self.category_labels[category].config(text=money(0))
-            self.booking_label.config(text="Court rental from bookings: " + money(0))
-            self.grand_label.config(text="")
-            return
-
-        totals, rows = self.summarise(day)
-        for index, values in enumerate(rows):
-            tag = "even" if index % 2 == 0 else "odd"
-            self.payment_table.insert("", "end", values=values, tags=(tag,))
-
-        for category in CATEGORIES:
-            self.category_labels[category].config(text=money(totals[category]))
-        self.booking_label.config(
-            text="Court rental from bookings: " + money(self.get_total_booking(day))
-        )
-        self.grand_label.config(
-            text=f"Grand total for {day}: {money(sum(totals.values()))}"
-        )
-
-    # ------------------------------------------------------------------ text report (file I/O)
-
-    def build_report_text(self, day):
-        """Build the report as one string using f-strings and join()."""
-        totals, rows = self.summarise(day)
-        lines = [f"DAILY REVENUE SUMMARY - {day}", "=" * 46]
-        for category in CATEGORIES:
-            lines.append(f"{category:<16} {money(totals[category])}")
-        lines.append("-" * 46)
-        lines.append(f"{'Grand total':<16} {money(sum(totals.values()))}")
-        lines.append(f"Bookings on this date: {money(self.get_total_booking(day))}")
-        lines.append(f"Payments recorded: {len(rows)}")
-        return "\n".join(lines)
-
-    def report_filename(self, day):
-        return f"revenue_report_{day}.txt"
-
-    def export_report(self):
-        """Write the selected day's report to a text file."""
-        day = self.report_date.get().strip()
-        if not is_valid_date(day):
-            return self.show_warning("Enter a valid date before exporting the report.")
-
-        filename = self.report_filename(day)
-        try:
-            with open(filename, "w", encoding="utf-8") as file:
-                file.write(self.build_report_text(day))
-        except OSError as error:
-            return self.show_warning("Could not write the report file:\n" + str(error))
-        self.show_info("Report saved", "Daily report saved to:\n" + filename)
-
-    def load_report(self):
-        """Read a previously exported report back into the preview box."""
-        day = self.report_date.get().strip()
-        if not is_valid_date(day):
-            return self.show_warning("Enter a valid date before loading the report.")
-
-        filename = self.report_filename(day)
-        try:
-            with open(filename, "r", encoding="utf-8") as file:
-                text = file.read()
-        except OSError as error:
-            return self.show_warning("Could not read the report file:\n" + str(error))
-
-        self.report_preview.delete("1.0", tk.END)
-        self.report_preview.insert(tk.END, text)
-
-    # ------------------------------------------------------------------ refresh hook
+        scope_txt = target_day if filter_by_date else "All Dates"
+        self.ledger_title.config(text=f"Payment Transactions ({scope_txt} • {shown} entries)")
 
     def refresh(self):
-        """Override Tab.refresh(): called after any data change."""
-        self.refresh_cart()
-        self.refresh_summary()
+        prod_opts = [f"{p['id']} - {p['name']} ({money(p['price'])})" for p in self.__products_data["products"]]
+        set_choices(self.pos_box, prod_opts)
+        self._update_pos_preview()
+
+        totals, counts = self._compute_category_totals()
+        grand_total = sum(totals.values())
+        total_tx = sum(counts.values())
+
+        self.kpi_court[0].config(text=money(totals["Court Rental"]))
+        self.kpi_court[1].config(text=f"{counts['Court Rental']} transactions")
+
+        self.kpi_coach[0].config(text=money(totals["Coaching"]))
+        self.kpi_coach[1].config(text=f"{counts['Coaching']} transactions")
+
+        self.kpi_retail[0].config(text=money(totals["Retail Sales"]))
+        self.kpi_retail[1].config(text=f"{counts['Retail Sales']} transactions")
+
+        self.kpi_member[0].config(text=money(totals["Membership"]))
+        self.kpi_member[1].config(text=f"{counts['Membership']} transactions")
+
+        self.kpi_total[0].config(text=money(grand_total))
+        self.kpi_total[1].config(text=f"{total_tx} total entries")
+
+        self.refresh_ledger()
