@@ -239,6 +239,12 @@
    "category": "Court Rental",
    "amount": -13.5,
    "reference": "Booking #20 Partial Refund"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": 2.0,
+   "reference": "aa"
   }
  ],
  "matches": [],
