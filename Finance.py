@@ -10,6 +10,8 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import filedialog, messagebox, ttk
 
+from tkcalendar import DateEntry
+
 from Utils import (
     BORDER_GREY,
     CARD_WHITE,
@@ -184,7 +186,20 @@ class FinanceTab(Tab):
         ttk.Entry(tx_card, textvariable=self.tx_ref_var, width=22).grid(row=1, column=2, padx=4, pady=(3, 6))
 
         ttk.Label(tx_card, text="Date:", style="CardBold.TLabel").grid(row=2, column=0, sticky="w", padx=4)
-        ttk.Entry(tx_card, textvariable=self.tx_date_var, width=12).grid(row=2, column=1, sticky="w", padx=4)
+        self.date_entry = DateEntry(
+            tx_card,
+            textvariable=self.tx_date_var,
+            width=11,
+            date_pattern="yyyy-mm-dd",
+            state="readonly",
+            background=SKY_PRIMARY,
+            foreground="white",
+            borderwidth=1,
+        )
+        self.date_entry.grid(row=2, column=1, sticky="w", padx=4)
+        self.date_entry.set_date(date.fromisoformat(self.store.today))
+
+        self._patch_calendar_popup()
 
         tx_btns = tk.Frame(tx_card, bg=CARD_WHITE)
         tx_btns.grid(row=2, column=2, sticky="e", padx=4)
@@ -218,6 +233,42 @@ class FinanceTab(Tab):
             [70, 115, 150, 340, 140, 110],
         )
         self.ledger_table.bind("<Double-1>", lambda _e: self.edit_selected_tx())
+
+    def _patch_calendar_popup(self):
+        """Prevent DateEntry dropdown from closing when clicking month/year arrows repeatedly."""
+        cal = self.date_entry._calendar
+        top_cal = self.date_entry._top_cal
+        orig_focus_out = getattr(
+            self.date_entry,
+            "_on_focus_out_cal",
+            getattr(self.date_entry, "_on_focus_out", None),
+        )
+
+        def _keep_cal_focus(_event=None):
+            if top_cal.winfo_viewable():
+                cal.after_idle(cal.focus_force)
+
+        def _safe_focus_out(event):
+            if top_cal.winfo_viewable():
+                x, y = top_cal.winfo_pointerxy()
+                wx, wy = top_cal.winfo_rootx(), top_cal.winfo_rooty()
+                ww, wh = top_cal.winfo_width(), top_cal.winfo_height()
+                if wx <= x <= wx + ww and wy <= y <= wy + wh:
+                    cal.after_idle(cal.focus_force)
+                    return
+            if callable(orig_focus_out):
+                orig_focus_out(event)
+            else:
+                top_cal.withdraw()
+
+        for btn_name in ("_l_month", "_r_month", "_l_year", "_r_year"):
+            btn = getattr(cal, btn_name, None)
+            if btn is not None:
+                btn.configure(takefocus=False)
+                btn.bind("<ButtonRelease-1>", _keep_cal_focus, add="+")
+
+        cal.bind("<<CalendarMonthChanged>>", _keep_cal_focus, add="+")
+        top_cal.bind("<FocusOut>", _safe_focus_out)
 
     def _kpi_card(self, parent, col, title, val, sub, accent, padx):
         outer = tk.Frame(parent, bg=CARD_WHITE, highlightbackground=BORDER_GREY, highlightthickness=1)
