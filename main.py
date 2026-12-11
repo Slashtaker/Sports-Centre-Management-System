@@ -642,11 +642,11 @@ class SidebarNotebook(tk.Frame):
                 canvas.create_rectangle(x1, y1, x2, y2, outline=color, width=1.6)
 
 class ProgramFormat:
-    """Top-level desktop window integrating all 5 Option E Sports Centre modules."""
+    """Top-level desktop window integrating all 5 Sports Centre modules."""
 
     def __init__(self, root):
         self.root = root
-        self.root.title("Sports Centre Management System - Option E")
+        self.root.title("Sports Centre Management System")
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
         win_w = min(1320, max(900, screen_w - 60))
@@ -689,7 +689,7 @@ class ProgramFormat:
 
         tk.Label(
             header,
-            text="AMCS1034 Option E  •  5 Integrated Modules",
+            text="AMCS1034 5 Integrated Modules",
             bg=SKY_SOFT,
             fg=SKY_DARK,
             font=("Segoe UI", 9, "bold"),

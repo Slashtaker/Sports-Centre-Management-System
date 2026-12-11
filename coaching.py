@@ -5,6 +5,7 @@ Description:
     badminton clinics, yoga, futsal drills, tennis coaching) while tracking coach
     working hours, commission payouts, and full CRUD session lifecycles.
 """
+import calendar
 import csv
 import tkinter as tk
 from datetime import date
@@ -28,6 +29,8 @@ from Utils import (
 )
 
 SESSION_TYPES = ("Private Session", "Group Class")
+MONTH_CHOICES = ("01 - Jan", "02 - Feb", "03 - Mar", "04 - Apr", "05 - May", "06 - Jun",
+                 "07 - Jul", "08 - Aug", "09 - Sep", "10 - Oct", "11 - Nov", "12 - Dec")
 COACHING_SPORTS = ("Badminton", "Swimming", "Yoga", "Futsal", "Tennis")
 
 DEFAULT_COACHES = [
@@ -38,6 +41,51 @@ DEFAULT_COACHES = [
     {"id": 5, "name": "Coach Alex Tan", "sport": "Tennis", "rate": 0.60, "hourly_base": 95.0},
 ]
 
+# Every record in the data file must contain these keys, otherwise the tables would crash
+COACH_KEYS = ("id", "name", "sport", "rate", "hourly_base")
+SESSION_KEYS = ("id", "title", "type", "sport", "coach_id", "date", "hours", "fee", "commission", "student")
+
+def has_keys(record, keys):
+    """Return True if the record is a dictionary that contains every key in keys."""
+    if not isinstance(record, dict):
+        return False
+    for key in keys:
+        if key not in record:
+            return False
+    return True
+
+def format_title(text):
+    """Return the title in ALL CAPS (if it was typed in all caps) or with a capital letter on every word."""
+    text = " ".join(text.split())            # remove extra spaces between words
+    if text.isupper():
+        return text
+    return " ".join(word.capitalize() for word in text.split())
+
+def is_valid_title(text):
+    """A title has 3 - 40 characters : letters, numbers and spaces only, with at least one letter."""
+    if len(text) < 3 or len(text) > 40:
+        return False
+    has_letter = False
+    for character in text:
+        if not (character.isalnum() or character == " "):
+            return False                     # special character found
+        if character.isalpha():
+            has_letter = True
+    return has_letter
+
+def is_valid_date(text):
+    """True only for a real date written exactly as YYYY-MM-DD (numbers and two hyphens)."""
+    if len(text) != 10 or text[4] != "-" or text[7] != "-":
+        return False
+    if not text.replace("-", "").isdigit():
+        return False
+    if int(text[:4]) < 2000 or int(text[:4]) > 2100:
+        return False
+    try:
+        date.fromisoformat(text)             # rejects dates that do not exist, like 2026-02-30
+        return True
+    except ValueError:
+        return False
 
 def calculate_commission(fee, base_rate, session_type):
     """Compute coach commission using match-case with group-class bonus handling."""
@@ -51,7 +99,6 @@ def calculate_commission(fee, base_rate, session_type):
             effective_rate = float(base_rate)
     return round(float(fee) * effective_rate, 2)
 
-
 class CoachingTab(Tab):
     """Coaching & Group Class Scheduling, Hours & Commission Tracking tab."""
 
@@ -61,7 +108,12 @@ class CoachingTab(Tab):
         self.type_var = tk.StringVar(value="Group Class")
         self.sport_var = tk.StringVar(value="Badminton")
         self.coach_var = tk.StringVar()
-        self.date_var = tk.StringVar(value=store.today)
+        # Date picker : three drop-downs. The year list has 10 years before and after this year.
+        this_year = date.today().year
+        self.year_choices = [str(y) for y in range(this_year - 10, this_year + 11)]
+        self.year_var = tk.StringVar()
+        self.month_var = tk.StringVar()
+        self.day_var = tk.StringVar()
         self.hours_var = tk.StringVar(value="2")
         self.fee_var = tk.StringVar(value="160.00")
         self.student_var = tk.StringVar()
@@ -90,10 +142,22 @@ class CoachingTab(Tab):
                 self.save_btn.config(text=f"Update #{value}")
 
     def _ensure_coaching_data(self, store):
-        """Seed default coach roster and sample sessions if not yet in store.data."""
-        if "coaches" not in store.data or not store.data["coaches"]:
+        """Seed default coaches and sample sessions, and repair old data that has missing fields."""
+        # An older version of the program may have saved coaches without a 'sport' key
+        coaches = store.data.get("coaches", [])
+        coaches_ok = len(coaches) > 0
+        for coach in coaches:
+            if not has_keys(coach, COACH_KEYS):
+                coaches_ok = False
+        if not coaches_ok:
             store.data["coaches"] = [dict(c) for c in DEFAULT_COACHES]
-        if "coaching_sessions" not in store.data:
+
+        if "coaching_sessions" in store.data:
+            # Keep only the sessions that have every field the tables need
+            store.data["coaching_sessions"] = [
+                s for s in store.data["coaching_sessions"] if has_keys(s, SESSION_KEYS)
+            ]
+        else:
             store.data["coaching_sessions"] = [
                 {
                     "id": 1,
@@ -165,7 +229,8 @@ class CoachingTab(Tab):
         form.pack(fill="x", pady=4)
 
         ttk.Label(form, text="Class / Session Title", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", padx=6)
-        ttk.Entry(form, textvariable=self.title_var, width=22).grid(row=1, column=0, padx=6, pady=(3, 6))
+        ttk.Entry(form, textvariable=self.title_var, width=22, validate="key",
+                  validatecommand=(self.frame.register(self._allow_title), "%P")).grid(row=1, column=0, padx=6, pady=(3, 6))
 
         ttk.Label(form, text="Session Type", style="CardBold.TLabel").grid(row=0, column=1, sticky="w", padx=6)
         tbox = ttk.Combobox(form, textvariable=self.type_var, values=list(SESSION_TYPES), state="readonly", width=15)
@@ -182,8 +247,21 @@ class CoachingTab(Tab):
         self.coach_box.grid(row=1, column=3, padx=6, pady=(3, 6))
         self.coach_box.bind("<<ComboboxSelected>>", lambda _e: self._on_coach_changed())
 
-        ttk.Label(form, text="Date (YYYY-MM-DD)", style="CardBold.TLabel").grid(row=0, column=4, sticky="w", padx=6)
-        ttk.Entry(form, textvariable=self.date_var, width=13).grid(row=1, column=4, padx=6, pady=(3, 6))
+        ttk.Label(form, text="Date (Year - Month - Day)", style="CardBold.TLabel").grid(row=0, column=4, sticky="w", padx=6)
+        # Date picker : three read-only drop-downs, so the user can only choose, never type
+        date_box = ttk.Frame(form, style="Card.TFrame")
+        date_box.grid(row=1, column=4, sticky="w", padx=6, pady=(3, 6))
+        self.year_box = ttk.Combobox(date_box, textvariable=self.year_var, values=self.year_choices, state="readonly", width=6)
+        self.month_box = ttk.Combobox(date_box, textvariable=self.month_var, values=MONTH_CHOICES, state="readonly", width=8)
+        self.day_box = ttk.Combobox(date_box, textvariable=self.day_var, state="readonly", width=4)
+        self.year_box.pack(side="left")
+        self.month_box.pack(side="left", padx=4)
+        self.day_box.pack(side="left")
+        ttk.Button(date_box, text="Today", style="Ghost.TButton", width=6,
+                   command=lambda: self.set_form_date(self.store.today)).pack(side="left", padx=(6, 0))
+        # When the year or month changes, the Day box must show the right number of days
+        self.year_box.bind("<<ComboboxSelected>>", lambda _e: self.fix_days())
+        self.month_box.bind("<<ComboboxSelected>>", lambda _e: self.fix_days())
 
         ttk.Label(form, text="Hours", style="CardBold.TLabel").grid(row=2, column=0, sticky="w", padx=6)
         hbox = ttk.Combobox(form, textvariable=self.hours_var, values=["1", "2", "3", "4"], state="readonly", width=10)
@@ -258,6 +336,48 @@ class CoachingTab(Tab):
             [80, 185, 110, 90, 85, 120, 120, 145],
         )
 
+        self.set_form_date(self.store.today)        # the date picker starts on today
+
+    def fix_days(self):
+        """Fill the Day box with the right number of days for the chosen year and month."""
+        year = int(self.year_var.get())
+        month = int(self.month_var.get()[:2])
+        days_in_month = calendar.monthrange(year, month)[1]         # 28, 29, 30 or 31
+        self.day_box["values"] = [f"{d:02d}" for d in range(1, days_in_month + 1)]
+        if self.day_var.get() == "" or int(self.day_var.get()) > days_in_month:
+            self.day_var.set(f"{days_in_month:02d}")                # e.g. 31 becomes 28 for February
+
+    def get_form_date(self):
+        """Return the chosen date as text : YYYY-MM-DD."""
+        return f"{self.year_var.get()}-{self.month_var.get()[:2]}-{self.day_var.get()}"
+
+    def set_form_date(self, day_text):
+        """Show a date in the three drop-downs. A date that cannot be read is replaced by today."""
+        try:
+            chosen = date.fromisoformat(day_text)
+        except (ValueError, TypeError):
+            chosen = date.today()
+        if chosen.year < 2000 or chosen.year > 2100:
+            chosen = date.today()                                   # such a date cannot be saved
+        year_text = f"{chosen.year:04d}"
+        if year_text not in self.year_choices:                      # an old record from another year
+            self.year_choices.append(year_text)
+            self.year_choices.sort()
+            self.year_box["values"] = self.year_choices
+        self.year_var.set(year_text)
+        self.month_var.set(MONTH_CHOICES[chosen.month - 1])
+        self.fix_days()
+        self.day_var.set(f"{chosen.day:02d}")
+
+    def _allow_title(self, new_text):
+        """Called on every key press. %P = the text if the key is accepted. False blocks the key."""
+        if len(new_text) > 40:
+            return False
+        for character in new_text:
+            if not (character.isalnum() or character == " "):
+                return False                 # no special characters in the title
+        return True
+
     def _kpi_card(self, parent, col, title, val, accent, padx):
         outer = tk.Frame(parent, bg=CARD_WHITE, highlightbackground=BORDER_GREY, highlightthickness=1)
         outer.grid(row=0, column=col, sticky="nsew", padx=padx)
@@ -307,7 +427,7 @@ class CoachingTab(Tab):
         self.editing_session_id = None
         self.title_var.set("Badminton Clinic")
         self.type_var.set("Group Class")
-        self.date_var.set(self.store.today)
+        self.set_form_date(self.store.today)
         self.hours_var.set("2")
         self.student_var.set("Group (8 pax)")
         self._auto_estimate_fee()
@@ -325,7 +445,7 @@ class CoachingTab(Tab):
                 self.type_var.set(s["type"])
                 self.sport_var.set(s["sport"])
                 self.coach_var.set(f"{coach['id']} - {coach['name']} ({coach['sport']})")
-                self.date_var.set(s["date"])
+                self.set_form_date(s["date"])
                 self.hours_var.set(str(s["hours"]))
                 self.fee_var.set(f"{float(s['fee']):.2f}")
                 self.student_var.set(s["student"])
@@ -333,18 +453,18 @@ class CoachingTab(Tab):
                 return
 
     def save_session(self):
-        title = self.title_var.get().strip()
+        title = " ".join(self.title_var.get().split())
         stype = self.type_var.get()
         sport = self.sport_var.get()
-        day = self.date_var.get().strip()
+        day = self.get_form_date()
         student = self.student_var.get().strip() or "Walk-in / Group"
 
-        if len(title) < 3:
-            return self.show_warning("Please enter a descriptive class or session title.")
-        try:
-            date.fromisoformat(day)
-        except ValueError:
-            return self.show_warning("Session date must use YYYY-MM-DD format.")
+        if not is_valid_title(title):
+            return self.show_warning("Title must be 3 - 40 characters, using letters, numbers and spaces only "
+                                     "(no special characters).")
+        title = format_title(title)          # junior class -> Junior Class, BADMINTON -> BADMINTON
+        if not is_valid_date(day):
+            return self.show_warning("Please choose a year between 2000 and 2100.")
 
         try:
             hrs = int(self.hours_var.get())
