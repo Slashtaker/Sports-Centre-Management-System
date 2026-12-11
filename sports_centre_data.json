@@ -1,5 +1,5 @@
 {
- "next_id": 23,
+ "next_id": 27,
  "members": [
   {
    "id": 1,
@@ -24,38 +24,6 @@
    "dob": "1988-01-05",
    "plan": "Annual",
    "expires": "2027-03-09"
-  },
-  {
-   "id": 4,
-   "name": "Siti Aminah",
-   "phone": "011-5566778",
-   "dob": "2008-09-14",
-   "plan": "Pay-As-You-Go",
-   "expires": "-"
-  },
-  {
-   "id": 14,
-   "name": "312321321",
-   "phone": "123123213",
-   "dob": "2000-01-01",
-   "plan": "Monthly",
-   "expires": "2027-01-09"
-  },
-  {
-   "id": 22,
-   "name": "423432432423",
-   "phone": "32423432432423",
-   "dob": "2000-01-01",
-   "plan": "Monthly",
-   "expires": "2027-01-09"
-  },
-  {
-   "id": 23,
-   "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-   "phone": "01101101010",
-   "dob": "2000-01-01",
-   "plan": "Monthly",
-   "expires": "2027-01-09"
   }
  ],
  "bookings": [
@@ -130,6 +98,15 @@
    "hours": 1,
    "member": 0,
    "paid": 20.0
+  },
+  {
+   "id": 27,
+   "court": "B2",
+   "date": "2026-12-11",
+   "start": 9,
+   "hours": 4,
+   "member": 2,
+   "paid": 60.0
   }
  ],
  "payments": [
@@ -276,6 +253,54 @@
    "category": "Membership",
    "amount": 60.0,
    "reference": "Member #23 (Monthly)"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": 180.0,
+   "reference": "Booking #24"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": -45.0,
+   "reference": "Booking #24 Partial Refund"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": -135.0,
+   "reference": "Refund #24"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": 80.0,
+   "reference": "Booking #25"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": 320.0,
+   "reference": "Booking #26"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": 60.0,
+   "reference": "Booking #27"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": -80.0,
+   "reference": "Refund #25"
+  },
+  {
+   "date": "2026-12-11",
+   "category": "Court Rental",
+   "amount": -320.0,
+   "reference": "Refund #26"
   }
  ],
  "matches": [],
