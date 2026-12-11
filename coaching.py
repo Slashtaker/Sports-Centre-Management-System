@@ -31,14 +31,11 @@ from Utils import (
 SESSION_TYPES = ("Private Session", "Group Class")
 MONTH_CHOICES = ("01 - Jan", "02 - Feb", "03 - Mar", "04 - Apr", "05 - May", "06 - Jun",
                  "07 - Jul", "08 - Aug", "09 - Sep", "10 - Oct", "11 - Nov", "12 - Dec")
-COACHING_SPORTS = ("Badminton", "Swimming", "Yoga", "Futsal", "Tennis")
+COACHING_SPORTS = ("Badminton", "Table Tennis")          # only these two sports are allowed
 
 DEFAULT_COACHES = [
     {"id": 1, "name": "Coach Chong Wei", "sport": "Badminton", "rate": 0.60, "hourly_base": 80.0},
-    {"id": 2, "name": "Coach Sarah Lim", "sport": "Swimming", "rate": 0.55, "hourly_base": 75.0},
-    {"id": 3, "name": "Coach Priya Nair", "sport": "Yoga", "rate": 0.50, "hourly_base": 65.0},
-    {"id": 4, "name": "Coach Farhan Ali", "sport": "Futsal", "rate": 0.55, "hourly_base": 90.0},
-    {"id": 5, "name": "Coach Alex Tan", "sport": "Tennis", "rate": 0.60, "hourly_base": 95.0},
+    {"id": 5, "name": "Coach Alex Tan", "sport": "Table Tennis", "rate": 0.60, "hourly_base": 95.0},
 ]
 
 # Every record in the data file must contain these keys, otherwise the tables would crash
@@ -98,6 +95,13 @@ def calculate_commission(fee, base_rate, session_type):
         case _:
             effective_rate = float(base_rate)
     return round(float(fee) * effective_rate, 2)
+
+def payment_belongs_to_session(payment, session_id):
+    """True if the payment was created for this coaching session (the payment, an adjustment or a refund)."""
+    reference = payment.get("reference", "")
+    return payment.get("category") == "Coaching" and (
+        reference.startswith(f"Session #{session_id} ") or reference == f"Refund Session #{session_id}"
+    )
 
 class CoachingTab(Tab):
     """Coaching & Group Class Scheduling, Hours & Commission Tracking tab."""
@@ -173,26 +177,26 @@ class CoachingTab(Tab):
                 },
                 {
                     "id": 2,
-                    "title": "Private Swimming Lesson",
+                    "title": "Private Table Tennis Lesson",
                     "type": "Private Session",
-                    "sport": "Swimming",
-                    "coach_id": 2,
+                    "sport": "Table Tennis",
+                    "coach_id": 5,
                     "date": store.today,
                     "hours": 1,
                     "fee": 85.0,
-                    "commission": calculate_commission(85.0, 0.55, "Private Session"),
+                    "commission": calculate_commission(85.0, 0.60, "Private Session"),
                     "student": "Aiman Hakim",
                 },
                 {
                     "id": 3,
-                    "title": "Evening Wellness Yoga",
+                    "title": "Evening Table Tennis Clinic",
                     "type": "Group Class",
-                    "sport": "Yoga",
-                    "coach_id": 3,
+                    "sport": "Table Tennis",
+                    "coach_id": 5,
                     "date": store.today,
                     "hours": 1,
                     "fee": 120.0,
-                    "commission": calculate_commission(120.0, 0.50, "Group Class"),
+                    "commission": calculate_commission(120.0, 0.60, "Group Class"),
                     "student": "Group (10 pax)",
                 },
             ]
@@ -201,6 +205,58 @@ class CoachingTab(Tab):
             if not has_coaching_pay:
                 for s in store.data["coaching_sessions"]:
                     store.add_payment("Coaching", s["fee"], f"Session #{s['id']} ({s['title']})")
+
+        self._remove_old_sports(store)
+
+    def _remove_old_sports(self, store):
+        """Keep only the sports in COACHING_SPORTS. Old Swimming / Yoga / Futsal data is deleted."""
+        coaches = store.data["coaches"]
+        sessions = store.data["coaching_sessions"]
+
+        # 1. The old sport 'Tennis' becomes 'Table Tennis'
+        for coach in coaches:
+            if coach["sport"] == "Tennis":
+                coach["sport"] = "Table Tennis"
+        for s in sessions:
+            if s["sport"] == "Tennis":
+                s["sport"] = "Table Tennis"
+
+        # 2. Delete the coaches who teach another sport
+        coaches = [c for c in coaches if c["sport"] in COACHING_SPORTS]
+
+        # 3. Make sure that each of the two sports has at least one coach
+        taught = [c["sport"] for c in coaches]
+        used_ids = [c["id"] for c in coaches]
+        for default in DEFAULT_COACHES:
+            if default["sport"] not in taught:
+                new_coach = dict(default)
+                if new_coach["id"] in used_ids:
+                    new_coach["id"] = max(used_ids) + 1
+                coaches.append(new_coach)
+                used_ids.append(new_coach["id"])
+        store.data["coaches"] = coaches
+
+        # 4. Delete the sessions of other sports, together with their payments
+        kept = []
+        for s in sessions:
+            if s["sport"] in COACHING_SPORTS:
+                kept.append(s)
+            else:
+                store.data["payments"] = [p for p in store.data["payments"]
+                                          if not payment_belongs_to_session(p, s["id"])]
+        sessions = kept
+
+        # 5. A kept session whose coach was deleted gets a coach who teaches the same sport
+        coach_for_sport = {}                          # dictionary : sport -> coach
+        for c in coaches:
+            if c["sport"] not in coach_for_sport:
+                coach_for_sport[c["sport"]] = c
+        for s in sessions:
+            if s["coach_id"] not in used_ids:
+                coach = coach_for_sport[s["sport"]]
+                s["coach_id"] = coach["id"]
+                s["commission"] = calculate_commission(s["fee"], coach["rate"], s["type"])
+        store.data["coaching_sessions"] = sessions
 
     def build_ui(self):
         """Construct the Coaching & Class Management user interface."""
@@ -402,9 +458,6 @@ class CoachingTab(Tab):
         self._auto_estimate_fee()
 
     def _auto_estimate_fee(self):
-        if self.editing_session_id is not None:
-            self._update_commission_preview()
-            return
         try:
             hrs = int(self.hours_var.get())
             coach = self._find_coach(parse_id(self.coach_var.get()))
@@ -473,7 +526,7 @@ class CoachingTab(Tab):
         except ValueError:
             return self.show_warning("Hours and Fee must be valid numbers.")
 
-        if hrs <= 0 or fee < 0:
+        if hrs <= 0 or not 0 <= fee < float("inf"):
             return self.show_warning("Hours must be positive and Fee cannot be negative.")
 
         coach = self._find_coach(coach_id)

@@ -1,5 +1,6 @@
 """
 Module 5: Billing, Payments & Finance Module
+Author: Yong Zheng Hang
 Description:
     Generates daily revenue summaries separating Court Rentals, Coaching,
     Retail Sales, and Membership fees. Includes a Retail POS checkout with
@@ -228,7 +229,7 @@ class FinanceTab(Tab):
 
         self.ledger_table = make_table(
             self.frame,
-            ("Tx #", "Date", "Category", "Reference", "Amount", "Status"),
+            ("ID", "Date", "Category", "Reference", "Amount", "Status"),
             9,
             [70, 115, 150, 340, 140, 110],
         )
