@@ -18,7 +18,7 @@ from Utils import (
     set_choices,
 )
 
-SPORTS = ("Badminton", "Futsal", "Tennis", "Swimming")
+SPORTS = ("Badminton","Tennis")
 
 
 def rating_delta(outcome):

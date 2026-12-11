@@ -46,13 +46,13 @@ RATES = {
     "Tennis": 80,
 }
 
-# Venue master list: [Court Number, Court Name, Sport Type, Zone]
+# Venue master list: [Court Number, Court Name, Sport Type]
 COURTS = [
-    ["B1", "Badminton 1", "Badminton", "Zone A"],
-    ["B2", "Badminton 2", "Badminton", "Zone A"],
-    ["B3", "Badminton 3", "Badminton", "Zone A"],
-    ["T1", "Tennis A", "Tennis", "Zone B"],
-    ["T2", "Tennis B", "Tennis", "Zone B"],
+    ["B1", "Badminton 1", "Badminton"],
+    ["B2", "Badminton 2", "Badminton",],
+    ["B3", "Badminton 3", "Badminton"],
+    ["T1", "Tennis A", "Tennis"],
+    ["T2", "Tennis B", "Tennis"],
 ]
 
 
@@ -171,7 +171,6 @@ class BookingTab(Tab):
 
         self.book_date = tk.StringVar(value=store.today)
         self.form_date = tk.StringVar(value=store.today)
-        self.zone_filter = tk.StringVar(value="All Zones")
         self.sport_filter = tk.StringVar(value="All Sports")
         self.court_num_filter = tk.StringVar(value="All Courts")
         self.search_name = tk.StringVar(value="")
@@ -261,7 +260,7 @@ class BookingTab(Tab):
             kpi_row, 3, "DATE REVENUE", "RM 0.00", "Confirmed court rentals", "#F59E0B", (6, 0)
         )
 
-        # Calendar & Multi-Dimensional Grid Breakdown Bar (Zone, Court No., Sport Type)
+        # Calendar & Multi-Dimensional Grid Breakdown Bar (Court No., Sport Type)
         top = ttk.Frame(self.frame)
         top.pack(fill="x", pady=(0, 6))
         ttk.Label(top, text="Date:", font=FONT_BOLD).pack(side="left")
@@ -285,8 +284,7 @@ class BookingTab(Tab):
 
         self._patch_calendar_popup(self.date_entry)
 
-        # Breakdown Filters: Zone, Sport Type, Court Number
-        zones = ["All Zones"] + sorted({c[3] for c in COURTS})
+        # Breakdown Filters:Sport Type, Court Number
         sports = ["All Sports"] + sorted({c[2] for c in COURTS})
         court_nums = ["All Courts"] + [f"{c[0]} - {c[1]}" for c in COURTS]
 
@@ -447,7 +445,7 @@ class BookingTab(Tab):
 
         self.booking_table = make_table(
             self.frame,
-            ("ID", "Court", "Zone", "Time", "Customer", "Paid"),
+            ("ID", "Court", "Time", "Customer", "Paid"),
             4,
             [70, 150, 95, 160, 230, 130],
         )
@@ -578,8 +576,7 @@ class BookingTab(Tab):
         self.refresh()
 
     def reset_grid_filters(self):
-        """Reset Zone, Sport Type, and Court Number grid filters to show all venues."""
-        self.zone_filter.set("All Zones")
+        """Reset Sport Type, and Court Number grid filters to show all venues."""
         self.sport_filter.set("All Sports")
         self.court_num_filter.set("All Courts")
         self.refresh()
@@ -601,16 +598,13 @@ class BookingTab(Tab):
         self.apply_grid_highlights()
 
     def filtered_courts(self):
-        """Filter COURTS by selected Zone, Sport Type, and Court Number (may return empty list)."""
-        selected_zone = self.zone_filter.get()
+        """Filter COURTS by selected Sport Type and Court Number (may return empty list)."""
         selected_sport = self.sport_filter.get()
         selected_cnum = self.court_num_filter.get()
         target_court_id = selected_cnum.split(" - ")[0].strip() if selected_cnum != "All Courts" else None
 
         result = []
         for court in COURTS:
-            if selected_zone != "All Zones" and court[3] != selected_zone:
-                continue
             if selected_sport != "All Sports" and court[2] != selected_sport:
                 continue
             if target_court_id is not None and court[0] != target_court_id:
@@ -819,7 +813,7 @@ class BookingTab(Tab):
             empty.pack(fill="x")
             tk.Label(
                 empty,
-                text="No courts match the current Zone / Sport / Court filters.",
+                text="No courts match the current Sport / Court filters.",
                 bg=CARD_WHITE,
                 fg=TEXT_MUTED,
                 font=FONT_BOLD,
@@ -837,7 +831,7 @@ class BookingTab(Tab):
 
         tk.Label(
             self.grid_frame,
-            text="Court No / Venue (Zone)",
+            text="Court No / Venue ",
             bg="#E2E8F0",
             fg="#334155",
             font=("Segoe UI", 9, "bold"),
@@ -861,11 +855,10 @@ class BookingTab(Tab):
             ).grid(row=0, column=col, padx=1, pady=1, sticky="ew")
 
         for row, court in enumerate(visible_courts, start=1):
-            zone_short = court[3].replace("Zone ", "Z-")
             rate_txt = f"RM{RATES[court[2]]}"
             tk.Label(
                 self.grid_frame,
-                text=f"{court[0]} • {court[1]} ({zone_short}, {rate_txt})",
+                text=f"{court[0]} • {court[1]}, {rate_txt})",
                 bg="#F8FAFC",
                 fg=TEXT_MAIN,
                 font=("Segoe UI", 9, "bold"),
@@ -902,7 +895,7 @@ class BookingTab(Tab):
                     tip_title = f"Booking #{booking['id']} • {cust_full}"
                     lock_note = "\nStatus: Past (Locked)" if self.is_slot_past(booking["date"], booking["start"]) else "\nRight-click to Edit or Cancel"
                     tip_sub = (
-                        f"Venue: {court[0]} - {court[1]} ({court[3]})\n"
+                        f"Venue: {court[0]} - {court[1]}\n"
                         f"Time: {slot_range} ({booking['hours']}h)\n"
                         f"Plan: {plan_name}  |  Paid: {money(booking['paid'])}"
                         f"{lock_note}"
@@ -940,7 +933,7 @@ class BookingTab(Tab):
                     cell.bind("<Button-3>", lambda e, c=court[1], h=hour: self._on_free_right_click(e, c, h))
                     cell.bind("<Button-2>", lambda e, c=court[1], h=hour: self._on_free_right_click(e, c, h))
 
-                    tip_title = f"{court[0]} - {court[1]} ({court[3]})"
+                    tip_title = f"{court[0]} - {court[1]}"
                     tip_sub = f"Slot: {hour:02d}:00 - {hour + 1:02d}:00\nRate: {money(RATES[court[2]])}/hr • Click or Right-click"
                     cell.bind("<Enter>", lambda _e, w=cell, t=tip_title, s=tip_sub, c=court[1], h=hour: self._on_free_enter(w, t, s, c, h))
                     cell.bind("<Leave>", lambda _e, c=court[1], h=hour: self._on_free_leave(c, h))
@@ -1156,7 +1149,6 @@ class BookingTab(Tab):
 
         # If the edited court is hidden by current grid filters, reveal it
         if not any(c[0] == booking["court"] for c in self.filtered_courts()):
-            self.zone_filter.set("All Zones")
             self.sport_filter.set("All Sports")
             self.court_num_filter.set("All Courts")
 
@@ -1275,7 +1267,6 @@ class BookingTab(Tab):
 
             court_rec = get_court_by_id(booking["court"])
             court_name = court_rec[1] if court_rec is not None else booking["court"]
-            zone_name = court_rec[3] if court_rec is not None else "-"
 
             if selected_court != "All Courts" and court_name != selected_court:
                 continue
@@ -1283,8 +1274,6 @@ class BookingTab(Tab):
             customer_name = self.store.member_name(booking["member"])
             if keyword and keyword not in customer_name.lower():
                 continue
-
-            filtered.append((booking, court_name, zone_name, customer_name))
 
         filtered.sort(key=lambda item: item[0]["start"])
         return day, filtered
@@ -1307,13 +1296,13 @@ class BookingTab(Tab):
         try:
             with open(filepath, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
-                writer.writerow(["Booking ID", "Date", "Court", "Zone", "Time", "Customer", "Paid (RM)"])
-                for booking, court_name, zone_name, customer_name in filtered:
+                writer.writerow(["Booking ID", "Date", "Court", "Time", "Customer", "Paid (RM)"])
+                for booking, court_name,customer_name in filtered:
                     writer.writerow([
                         booking["id"],
                         day,
                         court_name,
-                        zone_name,
+
                         format_slot_range(booking["start"], booking["hours"]),
                         customer_name,
                         f"{booking['paid']:.2f}",
@@ -1329,12 +1318,11 @@ class BookingTab(Tab):
         day, filtered = self._get_filtered_day_bookings()
         self.list_title.config(text=f"Bookings on {day} ({len(filtered)})")
 
-        for idx, (booking, court_name, zone_name, customer_name) in enumerate(filtered):
+        for idx, (booking, court_name, customer_name) in enumerate(filtered):
             tag = "even" if idx % 2 == 0 else "odd"
             values = (
                 booking["id"],
                 court_name,
-                zone_name,
                 format_slot_range(booking["start"], booking["hours"]),
                 customer_name,
                 money(booking["paid"]),
