@@ -63,6 +63,13 @@ FONT_KPI = ("Segoe UI", 16, "bold")
 
 # ---------------------------------------------------------------- Simple Helpers
 
+def normalize_sport(sport):
+    """Convert the legacy sports label to its current canonical name."""
+    if isinstance(sport, str) and sport.strip().casefold() == "table tennis":
+        return "Tennis"
+    return sport
+
+
 def money(amount):
     """Format a numeric value into Malaysian Ringgit currency text."""
     return f"RM {float(amount):.2f}"

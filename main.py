@@ -743,7 +743,7 @@ class ProgramFormat:
             ))
 
         try:
-            from ranking import RankingTab
+            from PlayerRanking import RankingTab
             self.tabs.append(RankingTab(self.notebook, self.store, self.refresh_all))
         except ImportError:
             self.tabs.append(PlaceholderTab(

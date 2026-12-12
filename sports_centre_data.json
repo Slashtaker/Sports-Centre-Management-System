@@ -1,5 +1,5 @@
 {
- "next_id": 20,
+ "next_id": 21,
  "members": [
   {
    "id": 1,
@@ -170,18 +170,6 @@
   },
   {
    "date": "2026-12-10",
-   "category": "Coaching",
-   "amount": 85.0,
-   "reference": "Session #2 (Private Swimming Lesson)"
-  },
-  {
-   "date": "2026-12-10",
-   "category": "Coaching",
-   "amount": 120.0,
-   "reference": "Session #3 (Evening Wellness Yoga)"
-  },
-  {
-   "date": "2026-12-10",
    "category": "Membership",
    "amount": 60.0,
    "reference": "Member #14 (Monthly)"
@@ -245,6 +233,12 @@
    "category": "Court Rental",
    "amount": 2.0,
    "reference": "aa"
+  },
+  {
+   "date": "2026-12-12",
+   "category": "Coaching",
+   "amount": 160.0,
+   "reference": "Session #21 (Badminton Clinic)"
   }
  ],
  "matches": [],
@@ -255,27 +249,6 @@
    "sport": "Badminton",
    "rate": 0.6,
    "hourly_base": 80.0
-  },
-  {
-   "id": 2,
-   "name": "Coach Sarah Lim",
-   "sport": "Swimming",
-   "rate": 0.55,
-   "hourly_base": 75.0
-  },
-  {
-   "id": 3,
-   "name": "Coach Priya Nair",
-   "sport": "Yoga",
-   "rate": 0.5,
-   "hourly_base": 65.0
-  },
-  {
-   "id": 4,
-   "name": "Coach Farhan Ali",
-   "sport": "Futsal",
-   "rate": 0.55,
-   "hourly_base": 90.0
   },
   {
    "id": 5,
@@ -299,28 +272,23 @@
    "student": "Group (8 pax)"
   },
   {
-   "id": 2,
-   "title": "Private Swimming Lesson",
-   "type": "Private Session",
-   "sport": "Swimming",
-   "coach_id": 2,
-   "date": "2026-12-10",
-   "hours": 1,
-   "fee": 85.0,
-   "commission": 46.75,
-   "student": "Aiman Hakim"
-  },
-  {
-   "id": 3,
-   "title": "Evening Wellness Yoga",
+   "id": 21,
+   "title": "Badminton Clinic",
    "type": "Group Class",
-   "sport": "Yoga",
-   "coach_id": 3,
-   "date": "2026-12-10",
-   "hours": 1,
-   "fee": 120.0,
-   "commission": 66.0,
-   "student": "Group (10 pax)"
+   "sport": "Tennis",
+   "coach_id": 1,
+   "date": "2026-12-12",
+   "hours": 2,
+   "fee": 160.0,
+   "commission": 104.0,
+   "student": "Group (6 pax)"
   }
- ]
+ ],
+ "ranking_member_archive": {
+  "1": "Aiman Hakim",
+  "2": "Mei Ling Tan",
+  "3": "Ravi Kumar",
+  "4": "Siti Aminah",
+  "14": "312321321"
+ }
 }

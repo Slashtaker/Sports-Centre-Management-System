@@ -24,6 +24,7 @@ from Utils import (
     Tab,
     make_table,
     money,
+    normalize_sport,
     parse_id,
     set_choices,
 )
@@ -31,11 +32,11 @@ from Utils import (
 SESSION_TYPES = ("Private Session", "Group Class")
 MONTH_CHOICES = ("01 - Jan", "02 - Feb", "03 - Mar", "04 - Apr", "05 - May", "06 - Jun",
                  "07 - Jul", "08 - Aug", "09 - Sep", "10 - Oct", "11 - Nov", "12 - Dec")
-COACHING_SPORTS = ("Badminton", "Table Tennis")          # only these two sports are allowed
+COACHING_SPORTS = ("Badminton", "Tennis")          # only these two sports are allowed
 
 DEFAULT_COACHES = [
     {"id": 1, "name": "Coach Chong Wei", "sport": "Badminton", "rate": 0.60, "hourly_base": 80.0},
-    {"id": 5, "name": "Coach Alex Tan", "sport": "Table Tennis", "rate": 0.60, "hourly_base": 95.0},
+    {"id": 5, "name": "Coach Alex Tan", "sport": "Tennis", "rate": 0.60, "hourly_base": 95.0},
 ]
 
 # Every record in the data file must contain these keys, otherwise the tables would crash
@@ -177,9 +178,9 @@ class CoachingTab(Tab):
                 },
                 {
                     "id": 2,
-                    "title": "Private Table Tennis Lesson",
+                    "title": "Private Tennis Lesson",
                     "type": "Private Session",
-                    "sport": "Table Tennis",
+                    "sport": "Tennis",
                     "coach_id": 5,
                     "date": store.today,
                     "hours": 1,
@@ -189,9 +190,9 @@ class CoachingTab(Tab):
                 },
                 {
                     "id": 3,
-                    "title": "Evening Table Tennis Clinic",
+                    "title": "Evening Tennis Clinic",
                     "type": "Group Class",
-                    "sport": "Table Tennis",
+                    "sport": "Tennis",
                     "coach_id": 5,
                     "date": store.today,
                     "hours": 1,
@@ -213,13 +214,13 @@ class CoachingTab(Tab):
         coaches = store.data["coaches"]
         sessions = store.data["coaching_sessions"]
 
-        # 1. The old sport 'Tennis' becomes 'Table Tennis'
+        # Normalize old saved sport labels before filtering and displaying records.
         for coach in coaches:
-            if coach["sport"] == "Tennis":
-                coach["sport"] = "Table Tennis"
+            coach["sport"] = normalize_sport(coach["sport"])
         for s in sessions:
-            if s["sport"] == "Tennis":
-                s["sport"] = "Table Tennis"
+            s["sport"] = normalize_sport(s["sport"])
+            if isinstance(s.get("title"), str):
+                s["title"] = s["title"].replace("Table Tennis", "Tennis")
 
         # 2. Delete the coaches who teach another sport
         coaches = [c for c in coaches if c["sport"] in COACHING_SPORTS]
@@ -497,7 +498,7 @@ class CoachingTab(Tab):
                 self.title_var.set(s["title"])
                 self.type_var.set(s["type"])
                 self.sport_var.set(s["sport"])
-                self.coach_var.set(f"{coach['id']} - {coach['name']} ({coach['sport']})")
+                self.coach_var.set(f"{coach['id']} - {coach['name']}")
                 self.set_form_date(s["date"])
                 self.hours_var.set(str(s["hours"]))
                 self.fee_var.set(f"{float(s['fee']):.2f}")
@@ -706,7 +707,7 @@ class CoachingTab(Tab):
             )
 
     def refresh(self):
-        coach_opts = [f"{c['id']} - {c['name']} ({c['sport']})" for c in self.store.data["coaches"]]
+        coach_opts = [f"{c['id']} - {c['name']}" for c in self.store.data["coaches"]]
         set_choices(self.coach_box, coach_opts)
 
         student_opts = ["Group (6 pax)", "Group (8 pax)", "Group (10 pax)"] + [m["name"] for m in self.store.data["members"]]

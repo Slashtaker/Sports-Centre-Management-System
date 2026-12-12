@@ -1,7 +1,7 @@
 """
 Module 4: Player Rankings & Ratings Module
 Description:
-    Logs casual match results (Badminton and Table Tennis) and computes internal
+    Logs casual match results (Badminton and Tennis) and computes internal
     Elo ratings, win/loss records, and leaderboard standings with full CRUD,
     real-time search, sortable match history, date range filter and CSV leaderboard export.
 """
@@ -33,11 +33,12 @@ from Utils import (
     TEXT_MUTED,
     Tab,
     make_table,
+    normalize_sport,
     parse_id,
     set_choices,
 )
 
-SPORTS = ("Badminton", "Table Tennis")
+SPORTS = ("Badminton", "Tennis")
 START_RATING = 1000
 K_FACTOR = 32
 
@@ -46,7 +47,7 @@ PRESETS = ("All time", "Today", "Last 7 days", "This month")
 
 RULE_HINTS = {
     "Badminton": "First to 21  •  win by 2 after 20-20  •  capped at 30-29",
-    "Table Tennis": "First to 11  •  win by 2 after 10-10  •  capped at 21",
+    "Tennis": "First to 11  •  win by 2 after 10-10  •  capped at 21",
 }
 
 CHIP_OFF = "#E2E8F0"        # inactive chip / secondary button
@@ -56,6 +57,7 @@ PLACEHOLDER = "#94A3B8"
 # ---------------------------------------------------------------- scoring rules
 def check_score(sport, s1, s2):
     """Return an error message if the score is not a legal final score, otherwise None."""
+    sport = normalize_sport(sport)
     if sport not in SPORTS:
         return "Unsupported sport selected."
 
@@ -78,13 +80,13 @@ def check_score(sport, s1, s2):
                     "- A game is won at 21 points (opponent has 0 to 19).\n"
                     "- If it reaches 20-20, a player must lead by 2 (22-20, 23-21 ... 29-27).\n"
                     "- The game ends at 30-29.")
-    elif sport == "Table Tennis":
+    elif sport == "Tennis":
         # 11 points (opponent 0-9), or win by 2 after 10-10, capped at 21 (21-19 / 21-20)
         ok = (high == 11 and low <= 9) \
             or (12 <= high <= 20 and high - low == 2) \
             or (high == 21 and low in (19, 20))
         if not ok:
-            return ("Invalid Table Tennis score.\n\n"
+            return ("Invalid Tennis score.\n\n"
                     "- A game is won at 11 points (opponent has 0 to 9).\n"
                     "- If it reaches 10-10, a player must lead by 2 (12-10, 13-11 ... 20-18).\n"
                     "- The game ends at 21 points (21-19 or 21-20).")
@@ -113,7 +115,8 @@ def match_problem(m):
     for key in ("id", "sport", "date", "player_a", "player_b", "score_a", "score_b"):
         if m.get(key) is None:
             return "data"
-    if m["sport"] not in SPORTS:
+    sport = normalize_sport(m["sport"])
+    if sport not in SPORTS:
         return "sport"
     for key in ("id", "player_a", "player_b", "score_a", "score_b"):
         if not is_int(m[key]):
@@ -122,7 +125,7 @@ def match_problem(m):
         return "date"
     if m["player_a"] == m["player_b"]:
         return "same player"
-    if check_score(m["sport"], m["score_a"], m["score_b"]) is not None:
+    if check_score(sport, m["score_a"], m["score_b"]) is not None:
         return "score"
     return None
 
@@ -564,6 +567,7 @@ class RankingTab(Tab):
         self.sort_desc = False
 
         super().__init__(notebook, store, on_refresh, title="  Player Rankings")
+        self.migrate_legacy_sports()
         self.build_ui()
         # Take an initial snapshot as soon as the Ranking tab is constructed,
         # before a member can later be deleted from the Membership tab.
@@ -742,6 +746,18 @@ class RankingTab(Tab):
         self.rule_hint.configure(text=RULE_HINTS.get(self.sport_var.get(), ""))
 
     # ------------------------------------------------------------ helpers
+    def migrate_legacy_sports(self):
+        """Rewrite legacy match sport labels so saved records use the current name."""
+        changed = False
+        for match in self.store.data["matches"]:
+            if isinstance(match, dict):
+                sport = normalize_sport(match.get("sport"))
+                if sport != match.get("sport"):
+                    match["sport"] = sport
+                    changed = True
+        if changed:
+            self.store.save()
+
     def find_match(self, match_id):
         for m in self.store.data["matches"]:
             if isinstance(m, dict) and m.get("id") == match_id:
@@ -840,7 +856,7 @@ class RankingTab(Tab):
         """Only matches of the supported sports (other sports stay in the JSON, but are ignored)."""
         result = []
         for m in self.store.data["matches"]:
-            if isinstance(m, dict) and m.get("sport") in SPORTS:
+            if isinstance(m, dict) and normalize_sport(m.get("sport")) in SPORTS:
                 result.append(m)
         return result
 
@@ -854,9 +870,10 @@ class RankingTab(Tab):
 
     def valid_matches(self, sport):
         """Valid stored matches of one sport, oldest first. Invalid records never affect rankings."""
+        sport = normalize_sport(sport)
         result = []
         for m in self.store.data["matches"]:
-            if isinstance(m, dict) and m.get("sport") == sport and match_problem(m) is None:
+            if isinstance(m, dict) and normalize_sport(m.get("sport")) == sport and match_problem(m) is None:
                 result.append(m)
         return sorted(result, key=lambda m: (m["date"], m["id"]))
 
