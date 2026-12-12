@@ -24,7 +24,6 @@ from Utils import (
     Tab,
     make_table,
     money,
-    normalize_sport,
     parse_id,
     set_choices,
 )
@@ -33,6 +32,7 @@ SESSION_TYPES = ("Private Session", "Group Class")
 MONTH_CHOICES = ("01 - Jan", "02 - Feb", "03 - Mar", "04 - Apr", "05 - May", "06 - Jun",
                  "07 - Jul", "08 - Aug", "09 - Sep", "10 - Oct", "11 - Nov", "12 - Dec")
 COACHING_SPORTS = ("Badminton", "Tennis")          # only these two sports are allowed
+MAX_COACH_HOURS_PER_DAY = 8                              # one coach cannot work more than this per day
 
 DEFAULT_COACHES = [
     {"id": 1, "name": "Coach Chong Wei", "sport": "Badminton", "rate": 0.60, "hourly_base": 80.0},
@@ -103,6 +103,14 @@ def payment_belongs_to_session(payment, session_id):
     return payment.get("category") == "Coaching" and (
         reference.startswith(f"Session #{session_id} ") or reference == f"Refund Session #{session_id}"
     )
+
+def coach_hours_on_date(sessions, coach_id, day, ignore_id=None):
+    """Add up the hours that one coach already works on one day (ignore_id = the session being edited)."""
+    total = 0
+    for s in sessions:
+        if s["coach_id"] == coach_id and s["date"] == day and s["id"] != ignore_id:
+            total += int(s["hours"])
+    return total
 
 class CoachingTab(Tab):
     """Coaching & Group Class Scheduling, Hours & Commission Tracking tab."""
@@ -184,8 +192,8 @@ class CoachingTab(Tab):
                     "coach_id": 5,
                     "date": store.today,
                     "hours": 1,
-                    "fee": 85.0,
-                    "commission": calculate_commission(85.0, 0.60, "Private Session"),
+                    "fee": 95.0,
+                    "commission": calculate_commission(95.0, 0.60, "Private Session"),
                     "student": "Aiman Hakim",
                 },
                 {
@@ -196,8 +204,8 @@ class CoachingTab(Tab):
                     "coach_id": 5,
                     "date": store.today,
                     "hours": 1,
-                    "fee": 120.0,
-                    "commission": calculate_commission(120.0, 0.60, "Group Class"),
+                    "fee": 95.0,
+                    "commission": calculate_commission(95.0, 0.60, "Group Class"),
                     "student": "Group (10 pax)",
                 },
             ]
@@ -214,13 +222,17 @@ class CoachingTab(Tab):
         coaches = store.data["coaches"]
         sessions = store.data["coaching_sessions"]
 
-        # Normalize old saved sport labels before filtering and displaying records.
+        # 1. The saved sport name 'Table Tennis' becomes 'Tennis' (coaches, sessions, titles and payment notes)
         for coach in coaches:
-            coach["sport"] = normalize_sport(coach["sport"])
+            if coach["sport"] == "Table Tennis":
+                coach["sport"] = "Tennis"
         for s in sessions:
-            s["sport"] = normalize_sport(s["sport"])
-            if isinstance(s.get("title"), str):
-                s["title"] = s["title"].replace("Table Tennis", "Tennis")
+            if s["sport"] == "Table Tennis":
+                s["sport"] = "Tennis"
+            s["title"] = s["title"].replace("Table Tennis", "Tennis")
+        for p in store.data["payments"]:
+            if p.get("category") == "Coaching" and "Table Tennis" in p.get("reference", ""):
+                p["reference"] = p["reference"].replace("Table Tennis", "Tennis")
 
         # 2. Delete the coaches who teach another sport
         coaches = [c for c in coaches if c["sport"] in COACHING_SPORTS]
@@ -326,7 +338,8 @@ class CoachingTab(Tab):
         hbox.bind("<<ComboboxSelected>>", lambda _e: self._auto_estimate_fee())
 
         ttk.Label(form, text="Session Fee (RM)", style="CardBold.TLabel").grid(row=2, column=1, sticky="w", padx=6)
-        fee_entry = ttk.Entry(form, textvariable=self.fee_var, width=15)
+        # state="readonly" : the fee is calculated by the program (hourly price x hours), nobody can type in it
+        fee_entry = ttk.Entry(form, textvariable=self.fee_var, width=15, state="readonly")
         fee_entry.grid(row=3, column=1, padx=6, pady=(3, 0))
         self.fee_var.trace_add("write", lambda *_a: self._update_commission_preview())
 
@@ -531,6 +544,20 @@ class CoachingTab(Tab):
             return self.show_warning("Hours must be positive and Fee cannot be negative.")
 
         coach = self._find_coach(coach_id)
+        fee = round(float(coach["hourly_base"]) * hrs, 2)      # the fee always follows the formula : hourly price x hours
+
+        # A coach can work at most 8 hours per day. Tell the user when the day is full.
+        already = coach_hours_on_date(self.store.data["coaching_sessions"], coach["id"], day, self.editing_session_id)
+        if already >= MAX_COACH_HOURS_PER_DAY:
+            return self.show_info("Coach Fully Booked",
+                                  f"{coach['name']} is fully booked on {day}.\n"
+                                  f"The maximum is {MAX_COACH_HOURS_PER_DAY} hours per day.")
+        if already + hrs > MAX_COACH_HOURS_PER_DAY:
+            return self.show_info("Not Enough Hours Left",
+                                  f"{coach['name']} already works {already} hour(s) on {day}.\n"
+                                  f"Only {MAX_COACH_HOURS_PER_DAY - already} hour(s) are left, "
+                                  f"so a {hrs}-hour session does not fit.")
+
         commission = calculate_commission(fee, coach["rate"], stype)
 
         if self.editing_session_id is not None:
